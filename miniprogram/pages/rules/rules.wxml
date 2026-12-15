@@ -1,0 +1,231 @@
+<!-- 规则速查页：四个页签（流程 / 点位数值 / 细则 / 存疑） -->
+<view class="rules">
+  <nav-bar title="规则速查" subtitle="《马尼拉》Manila · 2005" />
+
+  <!-- 页签 -->
+  <view class="tabs">
+    <view
+      wx:for="{{tabs}}"
+      wx:key="key"
+      class="tab {{activeTab === item.key ? 'is-active' : ''}}"
+      data-key="{{item.key}}"
+      bindtap="onTabTap"
+    >
+      <text class="tab__text">{{item.label}}</text>
+    </view>
+  </view>
+
+  <scroll-view class="body" scroll-y enable-flex>
+
+    <!-- ============ 流程 ============ -->
+    <view wx:if="{{activeTab === 'flow'}}" class="pane">
+      <view class="section">
+        <text class="section__title">一次航程的五个阶段</text>
+        <view class="phase-list">
+          <view wx:for="{{phases}}" wx:key="key" class="phase">
+            <view class="phase__num">
+              <text class="phase__num-text">{{index + 1}}</text>
+            </view>
+            <view class="phase__main">
+              <text class="phase__name">{{item.name}}</text>
+              <text class="phase__desc">{{item.desc}}</text>
+            </view>
+          </view>
+        </view>
+      </view>
+
+      <view class="section">
+        <text class="section__title">开局布置</text>
+        <view class="bullet-list">
+          <view class="bullet"><text class="bullet__dot"></text><text class="bullet__text">每人 30 比索 + 3 个帮众（3 人局每人 4 个）</text></view>
+          <view class="bullet"><text class="bullet__dot"></text><text class="bullet__text">每种货物取 3 张股票共 12 张洗匀，每人暗发 2 张，不公开</text></view>
+          <view class="bullet"><text class="bullet__dot"></text><text class="bullet__text">剩余股票按货物种类正面朝上公开摆放</text></view>
+          <view class="bullet"><text class="bullet__dot"></text><text class="bullet__text">4 个价格指示物放在黑市价格轨最低位 0</text></view>
+        </view>
+      </view>
+
+      <view class="section">
+        <text class="section__title">黑市价格轨</text>
+        <view class="track">
+          <view wx:for="{{priceTrack}}" wx:key="*this" class="track__node">
+            <text class="track__val">{{item}}</text>
+          </view>
+        </view>
+        <text class="note">成功到港的货物前进一档；任一种到达 30 时游戏结束。</text>
+      </view>
+
+      <view class="section">
+        <text class="section__title">终局计分</text>
+        <view class="formula">
+          <text class="formula__text">财富 = 现金 + 股票现价 − 抵押股票数 × 15</text>
+        </view>
+        <text class="note">财富最高者获胜，相同则并列。</text>
+      </view>
+    </view>
+
+    <!-- ============ 点位数值 ============ -->
+    <view wx:if="{{activeTab === 'spots'}}" class="pane">
+      <view class="section">
+        <text class="section__title">货舱（船上帮众位）</text>
+        <view class="table">
+          <view class="tr tr--head">
+            <text class="th th--goods">货物</text>
+            <text class="th">位数</text>
+            <text class="th">各格费用</text>
+            <text class="th">到港利润</text>
+          </view>
+          <view wx:for="{{goodsRows}}" wx:key="key" class="tr">
+            <view class="td td--goods">
+              <view class="swatch" style="background:{{item.color}}"></view>
+              <text class="td__text">{{item.name}}</text>
+            </view>
+            <text class="td">{{item.slotCount}}</text>
+            <text class="td td--num">{{item.slotsText}}</text>
+            <text class="td td--num td--strong">{{item.profit}}</text>
+          </view>
+        </view>
+        <text class="note">利润由同船全体帮众均分。必须选该货舱最便宜的空位。船未到港则无收入。</text>
+      </view>
+
+      <view class="section">
+        <text class="section__title">港口 / 船坞（各 3 格）</text>
+        <view class="table">
+          <view class="tr tr--head">
+            <text class="th">格</text>
+            <text class="th">费用</text>
+            <text class="th">收益</text>
+            <text class="th">条件</text>
+          </view>
+          <view wx:for="{{berthRows}}" wx:key="key" class="tr">
+            <text class="td td--strong">{{item.key}}</text>
+            <text class="td td--num">{{item.cost}}</text>
+            <text class="td td--num td--strong">{{item.reward}}</text>
+            <text class="td">{{item.label}}</text>
+          </view>
+        </view>
+        <text class="note">港口收益由港口钱箱支付；船坞收益由保险代理支付，无保险代理时由钱箱支付。</text>
+      </view>
+
+      <view class="section">
+        <text class="section__title">海盗船（2 格）</text>
+        <view class="table">
+          <view class="tr tr--head">
+            <text class="th th--wide">位置</text>
+            <text class="th">费用</text>
+          </view>
+          <view wx:for="{{pirate.slots}}" wx:key="key" class="tr">
+            <text class="td td--wide">{{item.name}}</text>
+            <text class="td td--num">{{item.cost}}</text>
+          </view>
+        </view>
+        <text class="note">先放的人任船长，优先行动。船长登船后，副手升任船长。</text>
+      </view>
+
+      <view class="section">
+        <text class="section__title">领航员岛（2 格）</text>
+        <view class="table">
+          <view class="tr tr--head">
+            <text class="th">位置</text>
+            <text class="th">费用</text>
+            <text class="th th--wide">行动力</text>
+          </view>
+          <view class="tr">
+            <text class="td">{{pilot.small.name}}</text>
+            <text class="td td--num">{{pilot.small.cost}}</text>
+            <text class="td td--wide">{{pilot.small.desc}}</text>
+          </view>
+          <view class="tr">
+            <text class="td">{{pilot.big.name}}</text>
+            <text class="td td--num">{{pilot.big.cost}}</text>
+            <text class="td td--wide">{{pilot.big.desc}}</text>
+          </view>
+        </view>
+        <text class="note">第 3 轮移动前生效，小领航员先动。结算阶段无直接收入。</text>
+      </view>
+
+      <view class="section">
+        <text class="section__title">保险办事处（1 格）</text>
+        <view class="insurance">
+          <view class="insurance__row">
+            <text class="insurance__label">放置费用</text>
+            <text class="insurance__val">免费</text>
+          </view>
+          <view class="insurance__row">
+            <text class="insurance__label">立即收入</text>
+            <text class="insurance__val insurance__val--plus">+{{insurance.advance}}</text>
+          </view>
+          <view class="insurance__row">
+            <text class="insurance__label">义务</text>
+            <text class="insurance__val insurance__val--minus">每艘进坞船的修理费</text>
+          </view>
+        </view>
+        <text class="note">净收益：0 艘触礁 +10；1 艘进 A +4、进 B +2、进 C −5；2 艘及以上基本亏损。</text>
+      </view>
+
+      <view class="section">
+        <text class="section__title">抵押借款</text>
+        <view class="loan">
+          <view class="loan__item">
+            <text class="loan__num">12</text>
+            <text class="loan__label">抵押 1 张借</text>
+          </view>
+          <view class="loan__arrow"></view>
+          <view class="loan__item">
+            <text class="loan__num">15</text>
+            <text class="loan__label">赎回需付</text>
+          </view>
+        </view>
+        <text class="note">终局时每张仍抵押的股票扣 15 比索。</text>
+      </view>
+    </view>
+
+    <!-- ============ 细则 ============ -->
+    <view wx:if="{{activeTab === 'rules'}}" class="pane">
+      <view wx:for="{{sections}}" wx:key="key" class="section">
+        <view class="section__head">
+          <text class="section__title">{{item.title}}</text>
+          <view
+            class="fav {{favorites.indexOf(item.key) >= 0 ? 'is-on' : ''}}"
+            data-id="{{item.key}}"
+            bindtap="onToggleFavorite"
+            hover-class="fav--hover"
+          >
+            <view class="fav__star"></view>
+          </view>
+        </view>
+        <view class="bullet-list">
+          <view wx:for="{{item.items}}" wx:for-item="line" wx:key="*this" class="bullet">
+            <text class="bullet__dot"></text>
+            <text class="bullet__text">{{line}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- ============ 存疑 ============ -->
+    <view wx:if="{{activeTab === 'open'}}" class="pane">
+      <view class="warn">
+        <text class="warn__text">以下规则点在多份资料之间存在出入，开发规则引擎前需逐条确认。数值以官方规则书为准。</text>
+      </view>
+
+      <view wx:for="{{openQuestions}}" wx:key="id" class="qa">
+        <view class="qa__head" data-id="{{item.id}}" bindtap="onToggleQuestion">
+          <text class="qa__id">{{item.id}}</text>
+          <text class="qa__title">{{item.title}}</text>
+          <view class="qa__toggle {{expanded[item.id] ? 'is-open' : ''}}"></view>
+        </view>
+        <view wx:if="{{expanded[item.id]}}" class="qa__body">
+          <view class="qa__row">
+            <text class="qa__label">出入</text>
+            <text class="qa__text">{{item.detail}}</text>
+          </view>
+          <view class="qa__row">
+            <text class="qa__label qa__label--plan">处理</text>
+            <text class="qa__text">{{item.plan}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+  </scroll-view>
+</view>

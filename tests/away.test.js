@@ -1,0 +1,25 @@
+const assert=require('node:assert/strict');
+const E=require('../manila-independent/engine/engine'),AI=require('../manila-independent/engine/ai');
+let p;global.Page=x=>p=x;global.wx={};
+require('../manila-independent/pages/game/game');
+p.dead=false;p.backgrounded=false;p.humanCount=2;p.replayed=0;p.seed=71;p.data={};
+p.game=E.createGame({playerCount:3,seed:71,names:['A','B','C']});p.setData=o=>Object.assign(p.data,o);
+const sent=[];let refreshed=0;
+p.net={submit:(seat,action)=>{sent.push({seat,action});return Promise.resolve({ok:true})},refresh:()=>{refreshed++;return Promise.resolve()}};
+const seat=E.currentSeat(p.game);
+assert(seat>=0&&seat<p.humanCount);
+p.onPresence({away:{},remaining:null},seat);assert.equal(sent.length,0,'在线不应托管');assert.equal(p.data.awayHint,'');
+p.onPresence({away:{[seat]:true},remaining:25},seat);assert.equal(sent.length,0,'未满 60 秒不应托管');assert.match(p.data.awayHint,/25秒后代走/);
+p.onPresence({away:{[seat]:true},remaining:0},seat);assert.equal(sent.length,1,'离线满 60 秒应提交托管');
+assert.deepEqual(sent[0],{seat,action:{type:'TIMEOUT'}});
+p.onPresence({away:{[seat]:true},remaining:0},seat);assert.equal(sent.length,1,'同一步不重复提交');
+p.replayed++;p.onPresence({away:{[seat]:true},remaining:0},seat);assert.equal(sent.length,2,'下一步允许再次托管');
+p.onPresence({away:{[seat]:true},remaining:0},seat);assert.equal(sent.length,2,'同一步不重复提交');
+p.replayed++;const other=(seat+1)%3;
+p.onPresence({away:{[other]:true},remaining:0},other);assert.equal(sent.length,2,'非本人回合不提交');
+p.onPresence({away:{'0':true},remaining:0},-1);assert.equal(sent.length,2,'无回合时不提交');
+// 托管动作在各端用同一随机种子重放成相同的 AI 决策
+const a=E.createGame({playerCount:3,seed:71,names:['A','B','C']}),b=E.createGame({playerCount:3,seed:71,names:['A','B','C']});
+const pick=g=>{const s=E.currentSeat(g);const act=AI.decide(g,s,'normal',AI.makeRng((71^1)||1));assert(E.apply(g,act).ok);};
+pick(a);pick(b);assert.equal(JSON.stringify(a),JSON.stringify(b));
+return Promise.resolve().then(()=>{assert.equal(refreshed,2,'每次托管提交后应立刻拉取最新动作');console.log('离线 60 秒托管提交、去重、回合校验与确定性重放通过');});

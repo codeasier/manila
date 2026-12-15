@@ -1,0 +1,82 @@
+/* 子页面顶部导航栏：木纹底板（与大厅 Header 同一张素材），高度与之一致 */
+.nav {
+  position: relative;
+  z-index: 10;
+  padding-bottom: 10rpx;
+}
+
+.nav__bg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background-color: #4a2e1c;
+  background-image: url('/assets/lobby/bg_header.jpg');
+  background-size: 100% 100%;
+  border-bottom: 2rpx solid rgba(247, 179, 52, 0.32);
+  box-shadow: 0 6rpx 18rpx rgba(0, 0, 0, 0.4);
+}
+
+.nav__inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 104rpx;
+  padding: 0 20rpx;
+}
+
+.nav__back {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 64rpx;
+  height: 64rpx;
+  border-radius: 50%;
+  background: rgba(20, 10, 4, 0.5);
+  border: 2rpx solid rgba(247, 179, 52, 0.4);
+}
+
+.nav__back--hover {
+  transform: scale(0.92);
+}
+
+/* 用 CSS 画返回箭头，避免引入额外图片 */
+.nav__arrow {
+  width: 18rpx;
+  height: 18rpx;
+  border-left: 4rpx solid #f7d58e;
+  border-bottom: 4rpx solid #f7d58e;
+  transform: rotate(45deg) translate(3rpx, -3rpx);
+}
+
+.nav__titles {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.nav__title {
+  font-size: 36rpx;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
+.nav__sub {
+  margin-top: 4rpx;
+  font-size: 20rpx;
+  color: #e8c88a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 100%;
+}
+
+.nav__placeholder {
+  flex-shrink: 0;
+  width: 64rpx;
+}

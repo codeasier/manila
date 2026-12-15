@@ -1,0 +1,153 @@
+<!-- 大厅页：全屏 100vh 弹性布局
+     海港主视觉（延伸到屏幕最顶端，顶栏浮于插画之上）→ 渐变遮罩 → 2x2 卡片 → 跑马灯
+     底部导航由 custom-tab-bar 渲染（fixed，不占文档流）
+
+     ⚠️ 功能入口与点击事件未改动：头像/昵称/Lv/称号/金币/金条、3 个悬浮按钮、
+     4 张卡片（规则速查、创建/加入房间、人机对战、排行榜）、6 个 Tab。 -->
+<view
+  class="lobby"
+  style="--status-bar: {{statusBarHeight}}px; --capsule-inset: {{capsuleInset}}px; --capsule-mid: {{capsuleMid}}px;"
+>
+
+  <!-- ============ 海港主视觉：占屏高 50%~54%，向上延伸到屏幕最顶端 ============ -->
+  <view wx:if="{{editing}}" class="profile-mask">
+    <form class="captain" bindsubmit="saveCaptain">
+      <text>船长资料</text>
+      <button open-type="chooseAvatar" disabled="{{saving}}" bindchooseavatar="choosePortrait"><image mode="aspectFill" src="{{draftAvatar || profile.avatar || '/assets/lobby/avatar.png'}}"/>选择微信头像</button>
+      <input type="nickname" name="nickname" value="{{draftName}}" maxlength="12" placeholder="填写昵称" />
+      <view class="captain-actions"><button bindtap="closeProfile">取消</button><button form-type="submit" loading="{{saving}}">保存</button></view>
+    </form>
+  </view>
+  <view class="hero">
+    <image class="hero__bg" src="/assets/lobby/bg_harbor.jpg" mode="aspectFill" />
+    <view wx:if="{{portMotion && waterStyle}}" class="harbor-light" style="{{waterStyle}}" aria-hidden="true">
+      <view class="glint" style="left:48%;top:69%;width:6%"></view>
+      <view class="glint" style="left:52%;top:71%;width:8%;animation-delay:-1.6s"></view>
+      <view class="glint" style="left:56%;top:74%;width:5%;animation-delay:-.8s"></view>
+      <view class="glint glint--blue" style="left:57%;top:78%;width:9%"></view>
+      <view class="glint glint--blue" style="left:62%;top:80%;width:4%;animation-delay:-2s"></view>
+      <view class="glint glint--blue" style="left:84%;top:71%;width:6%;animation-delay:-1s"></view>
+    </view>
+
+    <!-- 顶栏：深棕半透明渐变，浮在插画之上 -->
+    <view class="header">
+      <view class="header__bg"></view>
+
+      <view class="header__inner">
+        <!-- 复古圆形金框头像；无头像图时显示默认船长占位，不留空白灰圈 -->
+        <view class="avatar" bindtap="onAvatarTap">
+          <image
+            wx:if="{{profile.avatar}}"
+            class="avatar__img"
+            src="{{profile.avatar}}"
+            mode="aspectFill"
+          />
+          <image
+            wx:else
+            class="avatar__img"
+            src="/assets/lobby/avatar.png"
+            mode="aspectFill"
+          />
+          <view class="avatar__ring"></view>
+          <view class="edit-pin"><view class="edit-pencil"></view></view>
+        </view>
+
+        <view class="header__id" bindtap="onAvatarTap">
+          <text class="header__name">{{profile.nickname}}</text>
+          <view class="header__lv">
+            <view class="lv-plate">
+              <text class="lv-plate__text">Lv.{{profile.level}}</text>
+            </view>
+            <text class="header__title">{{profile.title}}</text>
+          </view>
+        </view>
+
+        <!-- 金币：联机对局结算盈亏的累计值（可为负）。点击查看说明 -->
+        <view class="header__wallet">
+          <view class="wallet" bindtap="onCoinsInfo">
+            <image class="wallet__icon" src="/assets/lobby/icon_coin.png" mode="aspectFit" />
+            <text class="wallet__num {{coinsNegative ? 'is-negative' : ''}}">{{coinsText}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 品牌区：Logo -->
+    <image class="brand__logo" src="/assets/lobby/logo.png" mode="aspectFit" />
+
+    <!-- 右侧三个悬浮按钮：整体下移到顶栏下方 20rpx，完全落在插画区域内。
+         外框统一用 CSS 画（深棕圆底 + 黄铜金框），素材图片只提供图标 -->
+    <view class="shortcuts">
+      <view class="shortcut" hover-class="shortcut-down" hover-stay-time="90" aria-role="button" aria-label="设置" data-key="settings" bindtap="onShortcut">
+        <image class="shortcut__icon" src="/assets/lobby/gear.svg" mode="aspectFit" />
+      </view>
+      <view class="shortcut" hover-class="shortcut-down" hover-stay-time="90" aria-role="button" aria-label="消息" data-key="mail" bindtap="onShortcut">
+        <image class="shortcut__icon" src="/assets/lobby/envelope.svg" mode="aspectFit" />
+      </view>
+      <view class="shortcut" hover-class="shortcut-down" hover-stay-time="90" aria-role="button" aria-label="排行榜" data-key="rank" bindtap="onShortcut">
+        <image class="shortcut__icon" src="/assets/lobby/cup.svg" mode="aspectFit" />
+      </view>
+    </view>
+
+    <!-- 插画底部渐变遮罩：与下方木质面板无缝衔接，消除生硬切割线 -->
+    <view class="hero__fade"></view>
+  </view>
+
+  <!-- ============ 下半部：2x2 卡片 → 跑马灯（紧贴底部导航上方） ============ -->
+  <view class="deck">
+    <view class="deck__grid">
+      <!-- 规则速查：与另外三张同材质的木板卡（活文本） -->
+      <view
+        class="card"
+        data-key="rules"
+        bindtap="onCardTap"
+        hover-class="card--hover"
+        hover-stay-time="80"
+      >
+        <view class="card__frame"></view>
+        <view class="card__corner card__corner--tl"></view>
+        <view class="card__corner card__corner--tr"></view>
+        <view class="card__corner card__corner--bl"></view>
+        <view class="card__corner card__corner--br"></view>
+        <image class="card__art" src="/assets/nav/icon_2.png" mode="aspectFit" />
+        <view class="card__body">
+          <text class="card__title">规则速查</text>
+          <text class="card__en">RULES</text>
+          <text class="card__desc">{{ruleCount}} 章要点 · 点位数值表</text>
+        </view>
+      </view>
+
+      <!-- 模式卡：创建/加入房间为主推高亮 -->
+      <view
+        wx:for="{{cards}}"
+        wx:key="key"
+        class="card {{portMotion ? 'port-motion' : ''}} mode-{{item.key}} {{item.primary ? 'card--primary' : ''}}"
+        data-key="{{item.key}}"
+        bindtap="onCardTap"
+        hover-class="card--hover"
+        hover-stay-time="80"
+      >
+        <view class="card__frame"></view>
+        <view class="card__corner card__corner--tl"></view>
+        <view class="card__corner card__corner--tr"></view>
+        <view class="card__corner card__corner--bl"></view>
+        <view class="card__corner card__corner--br"></view>
+        <image class="card__art" src="{{item.icon}}" mode="aspectFit" />
+        <view class="card__body">
+          <text class="card__title">{{item.key === 'ai' && practiceSave ? '继续人机局' : item.title}}</text>
+          <text class="card__en">{{item.en}}</text>
+          <text class="card__desc">{{item.key === 'ai' && practiceSave ? practiceSave.summary : item.desc}}</text>
+          <view wx:if="{{item.key === 'ai' && practiceSave}}" class="save-menu" catchtap="managePractice">详情</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 跑马灯公告条：通栏深色半透明 + 极细金线。
+         放在 grid 之后并由 margin-top:auto 推到底部，紧贴导航栏上方 -->
+    <view class="announce" bindtap="openBulletin" aria-role="button" aria-label="查看全部港口公告">
+      <image class="announce__icon" src="/assets/lobby/icon_speaker.png" mode="aspectFit" />
+      <text class="announce__text">{{announcement}}</text>
+      <text wx:if="{{recentRoom}}" style="color:#ffe399;font-size:22rpx;flex-shrink:0;padding:14rpx" catchtap="resumeRoom">继续上局 ›</text>
+    </view>
+  </view>
+</view>

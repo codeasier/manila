@@ -1,0 +1,193 @@
+/* 战绩页 */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.018) 0,
+      rgba(255, 255, 255, 0.018) 2rpx,
+      rgba(0, 0, 0, 0.03) 2rpx,
+      rgba(0, 0, 0, 0.03) 10rpx
+    ),
+    linear-gradient(180deg, var(--port-mid) 0%, var(--port-base) 42%, var(--port-deep) 100%);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  padding: 24rpx 20rpx 40rpx;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.018) 0,
+      rgba(255, 255, 255, 0.018) 2rpx,
+      rgba(0, 0, 0, 0.03) 2rpx,
+      rgba(0, 0, 0, 0.03) 10rpx
+    ),
+    linear-gradient(180deg, var(--port-base) 0%, var(--port-deep) 100%);
+  border-top: 2rpx solid rgba(212, 175, 55, 0.35);
+}
+
+/* ============ 统计概览 ============ */
+.stats {
+  display: flex;
+  gap: 12rpx;
+  margin-bottom: 28rpx;
+}
+
+.stat {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  padding: 22rpx 0 18rpx;
+  border-radius: 16rpx;
+  background: rgba(0, 0, 0, 0.26);
+  border: 2rpx solid rgba(232, 200, 138, 0.25);
+}
+
+.stat__num {
+  font-size: 40rpx;
+  font-weight: 600;
+  line-height: 1.1;
+  color: #fff3c4;
+  font-variant-numeric: tabular-nums;
+}
+
+.stat__num--gold {
+  color: #f7b334;
+}
+
+.stat__label {
+  margin-top: 8rpx;
+  font-size: 22rpx;
+  color: #b8925a;
+}
+
+/* ============ 对局列表 ============ */
+.list__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-bottom: 14rpx;
+}
+
+.list__title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #fff3c4;
+  text-shadow: 0 2rpx 0 #8f5a12;
+}
+
+.list__clear {
+  font-size: 24rpx;
+  color: #d98e6a;
+  padding: 6rpx 16rpx;
+  border-radius: 999rpx;
+  border: 2rpx solid rgba(217, 142, 106, 0.4);
+}
+
+.filters,.awards {display:flex;align-items:center;gap:10rpx;padding:12rpx 0;flex-wrap:wrap;color:#ffe7b0;font-size:23rpx;}
+.award {padding:7rpx 14rpx;border:1rpx solid #ce9d51;border-radius:26rpx;background:#422a1a;}
+.filter {flex:1;padding:20rpx 0;text-align:center;border-radius:16rpx;background:#113e46;font-size:26rpx;}
+.filter.chosen {background:#ffd78c;color:#422710;font-weight:700;}
+.scope {color:#fff0d4;font-size:23rpx;margin:8rpx 0 18rpx;}
+.plot {position:relative;width:480rpx;height:180rpx;margin:20rpx auto;background:linear-gradient(transparent 49%,#305357 50%,transparent 51%);border-bottom:1rpx solid #527173;}
+.segment {position:absolute;height:4rpx;transform-origin:left center;}
+.cursor {position:absolute;height:100%;border-left:2rpx dashed #fff9;}
+.replay-board{background:#103945;color:#e0f3ef;border-radius:20rpx;padding:20rpx;font-size:22rpx;line-height:1.7;margin:16rpx 0}
+.replay-bar,.replay-lane{display:flex;align-items:center;justify-content:space-between;color:#ffda8c}
+.replay-bar text{padding:14rpx 6rpx;font-weight:bold;font-size:26rpx}
+.replay-lane{height:54rpx;color:#fff}
+.replay-sea{position:relative;flex:1;margin:0 26rpx;height:9rpx;background:repeating-linear-gradient(90deg,#528689 0,#528689 6.9%,#204c56 6.9%,#204c56 7.692%)}
+.replay-boat{position:absolute;top:50%;transform:translate(-50%,-50%);background:#ffd184;color:#513219;width:38rpx;text-align:center;border-radius:4rpx 4rpx 24rpx 24rpx;transition:left .2s}
+.moment-list{display:flex;flex-wrap:wrap;gap:10rpx;margin-top:12rpx}.moment{padding:12rpx 16rpx;border-radius:14rpx;background:#215260;color:#fff}.moment.active{background:#ffda8c;color:#392615;font-weight:bold}
+.replay-note{height:88rpx;margin-top:12rpx;color:#ffda8c;border-top:1rpx solid #538080}
+.voy-summary {background:#092b33;padding:16rpx;border-radius:12rpx;margin:12rpx 0;}
+.voy-row {display:flex;font-size:23rpx;text-align:right;}
+.voy-row text {width:36%;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.voy-row text:first-child {width:28%;text-align:left;}
+.voy-row:first-child {color:#ffdb91;}
+.voy-event {display:inline-block;margin:8rpx 8rpx 0 0;padding:2rpx 10rpx;background:#20464a;color:#ffe0a4;border-radius:8rpx;font-size:22rpx;}
+.report {padding:22rpx;margin:-8rpx 0 20rpx;background:#103841;color:#ecf7ed;border-radius:14rpx;font-size:24rpx;line-height:1.9;}
+.result {display:flex;justify-content:space-between;border-top:1rpx solid #386167;}
+.result text:first-child {max-width:72%;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.record {
+  display: flex;
+  align-items: center;
+  padding: 18rpx 20rpx;
+  margin-bottom: 12rpx;
+  border-radius: 16rpx;
+  background: rgba(0, 0, 0, 0.24);
+  border: 2rpx solid rgba(232, 200, 138, 0.2);
+}
+
+.record__place {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 60rpx;
+  height: 60rpx;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.35);
+  border: 2rpx solid rgba(232, 200, 138, 0.35);
+}
+
+.record__place.is-win {
+  background: linear-gradient(180deg, #ffd66b 0%, #d98e1f 100%);
+  border-color: #ffe9a8;
+  box-shadow: 0 3rpx 0 #8f5a12;
+}
+
+.record__place-num {
+  font-size: 28rpx;
+  font-weight: 600;
+  color: #e8c88a;
+}
+
+.record__place.is-win .record__place-num {
+  color: #3a2208;
+}
+
+.record__main {
+  flex: 1;
+  min-width: 0;
+  margin-left: 18rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.record__mode {
+  font-size: 27rpx;
+  font-weight: 500;
+  color: #f5e3c0;
+}
+
+.record__time {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #b8925a;
+}
+
+.record__wealth {
+  flex-shrink: 0;
+  display: flex;
+  align-items: baseline;
+}
+
+.record__wealth-num {
+  font-size: 34rpx;
+  font-weight: 600;
+  color: #f7b334;
+  font-variant-numeric: tabular-nums;
+}
+
+.record__wealth-unit {
+  margin-left: 6rpx;
+  font-size: 20rpx;
+  color: #b8925a;
+}

@@ -1,0 +1,13 @@
+const assert=require('assert');
+const records=[{id:'a',mode:'online',rank:1,wealth:40,cash:12,ranking:[{name:'甲',wealth:40},{name:'乙',wealth:40}]},{id:'b',mode:'practice',rank:2,wealth:40},{id:'c',wealth:10}];
+const store=require('../manila-independent/utils/store');
+store.getHistory=()=>records;
+store.getProfile=()=>({stats:{games:12,wins:10,bestWealth:200}});
+let p;
+global.Page=page=>{p=page;p.setData=patch=>Object.assign(p.data,patch);};
+const click=key=>({currentTarget:{dataset:{key,id:key}}});
+require('../manila-independent/pages/history/history');p.load();
+assert.equal(p.data.awards.length,4);assert.equal(p.data.records[0].champion,'甲、乙');assert.equal(p.data.records[0].net,28);
+p.toggleReport(click('a'));assert.equal(p.data.expanded,'a');p.changeMode(click('online'));assert.equal(p.data.recentRate,'100%');assert.equal(p.data.expanded,null);
+p.changeMode(click('practice'));assert.equal(p.data.recentRate,'0%');
+require('../manila-independent/pages/ranks/ranks');p.load();assert.deepStrictEqual(p.data.board.map(r=>r.rank),[1,1,3]);p.filterBoard(click('online'));assert.equal(p.data.board.length,1);records.length=0;p.load();assert(!p.data.hasBoard);console.log('战报、成就、筛选、并列和空榜通过');

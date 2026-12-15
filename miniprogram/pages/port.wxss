@@ -1,0 +1,17 @@
+.room,.setup {background:linear-gradient(165deg,#154955,#092630 56%,#071c26);}
+.port-banner {display:flex;align-items:center;gap:24rpx;padding:22rpx 26rpx;color:#c4e3df;font-size:25rpx;margin-bottom:18rpx;}
+.port-banner image,.center .port-icon {width:128rpx;height:128rpx;}
+.port-heading {display:block;font-size:42rpx;font-weight:bold;color:#ffdea1;margin-bottom:8rpx;}
+.body .block.wood-card {background:linear-gradient(140deg,#16444d,#102f39);border:2rpx solid #527074;border-radius:26rpx;padding:28rpx;box-shadow:0 8rpx 20rpx #061c2544;}
+.body .opts {display:flex;flex-direction:row;gap:14rpx;margin:20rpx 0;}
+.body .opts .opt {display:flex;align-items:center;justify-content:center;flex:1;min-width:0;min-height:92rpx;padding:10rpx 0;border-radius:18rpx;color:#e2f4ef;font-size:29rpx;background:#092631;border:2rpx solid #44656a;}
+.body .opts .opt.is-on {background:linear-gradient(#ffdf96,#edb55b);color:#45250e;font-weight:bold;border-color:#fff1bb;box-shadow:0 5rpx 0 #976029;}
+.body .opts .opt .opt__v {color:inherit;text-shadow:none;font-size:30rpx;}
+.body .block .block__title {color:#ffe2ab;}
+.body .block .block__note,.body .selection {display:block;color:#c4dfdf;font-size:25rpx;line-height:1.6;}
+.body .selection {margin:16rpx 0;}
+.body .invite {background:#24736d;color:white;border-radius:18rpx;font-size:29rpx;line-height:3;margin-top:18rpx;}
+.body .code-input {height:100rpx;color:#ffe1a3;background:#081f28;text-align:center;}
+.body .member__name {min-width:0;overflow:hidden;white-space:nowrap;text-overflow:ellipsis;}
+.body .body__pad {height:calc(48rpx + env(safe-area-inset-bottom));}
+@media(max-height:660px){.port-banner{padding:6rpx 16rpx;}.port-banner image{width:80rpx;height:80rpx;}}

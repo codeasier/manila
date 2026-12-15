@@ -1,0 +1,15 @@
+const assert = require('assert');
+const {teach,rules} = require('../manila-independent/pages/game/guide');
+const {PHASE:P} = require('../manila-independent/engine/engine');
+const p={game:{phase:P.AUCTION},data:{online:true,isMyTurn:true},guided:true,seenGuide:{}};
+const calls=[];
+global.wx={showModal:o=>calls.push(o)};
+teach(p); assert.equal(calls.length,0);
+teach(p,true); assert.equal(calls.length,1); calls.pop().complete();
+p.data.online=false; p.busy=true; teach(p); assert.equal(calls.length,0);
+p.busy=false; teach(p); teach(p); assert.equal(calls.length,1);
+calls.pop().complete(); teach(p); assert.equal(calls.length,0);
+p.game.phase=P.PLACE; teach(p); const modal=calls.pop(); modal.success({cancel:true});modal.complete();
+p.game.phase=P.MOVE; teach(p); assert.equal(calls.length,0);
+assert.equal(Object.keys(rules).length,11);assert(!Object.values(rules).some(t=>/概率|预估|%/.test(t)));
+console.log('教学隔离、去重、取消和规则文案检查通过');

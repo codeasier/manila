@@ -1,0 +1,598 @@
+/* 大厅页
+   全屏 100vh 弹性布局：海港主视觉（延伸到屏幕最顶端）→ 2x2 卡片 → 跑马灯 → 底部导航
+
+   ⚠️ 两条硬约束（都踩过坑）：
+   1. 不用 aspect-ratio 也不用 padding-top 百分比定高 —— 小程序 WebView 不支持 aspect-ratio，
+      padding-top 的百分比相对「父容器宽度」而非自身高度。hero 高度改用 flex 分配。
+   2. 不用 CSS background-image 引用素材 —— 项目开了 setting.minified，WXSS 压缩后
+      背景图会丢（牌桌背景就是这么丢的）。全部走 image 组件。 */
+
+/* ============ 页面根容器 ============ */
+.lobby {
+  position: relative;
+  /* 用 100% 而不是 100vw：100vw 含滚动条宽度，页面可滚动时会多出一条横向溢出；
+     page 本身没有内边距，100% 就是屏幕宽度。 */
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  /* 深暖棕木质底 + 纵向暗调渐变：底部区域的主色 */
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.02) 0,
+      rgba(255, 255, 255, 0.02) 2rpx,
+      rgba(0, 0, 0, 0.04) 2rpx,
+      rgba(0, 0, 0, 0.04) 11rpx
+    ),
+    linear-gradient(180deg, #33221a 0%, #2c1d14 45%, #24170f 100%);
+}
+
+/* ============ 海港主视觉 ============
+   向上延伸到屏幕最顶端（与顶栏重叠，顶栏浮于插画之上），
+   占据屏幕上半约 52% 的高度 —— 填补因无活动横幅而多出的空间。
+   ⚠️ flex-shrink:0 必须保留：flex 子项默认会收缩，把定好的高度压掉。 */
+.hero {
+  position: relative;
+  /* ⚠️ 用 flex-grow 分配而不是固定 vh：deck 里的卡片高度是确定的，
+     定死 hero 高度会让「卡片 + 跑马灯」在矮屏上溢出、在高屏上又留白。
+     hero 拿 52 份、deck 拿 48 份，实际占比随内容自适应，落在 50%~54% 区间。 */
+  flex: 60 1 0;
+  min-height: 0;
+  overflow: hidden;
+  background-color: #2a1a10;
+}
+
+.harbor-light {
+  position:absolute; left:50%; top:50%; transform:translate(-50%,-50%);
+  pointer-events:none;
+}
+.glint {
+  position:absolute; height:0.38%; min-height:1px; border-radius:50%;
+  background:linear-gradient(90deg,transparent,#fff6c5,transparent);
+  box-shadow:0 0 6rpx rgba(255,229,154,.36);
+  animation:harborShine 3.6s ease-in-out infinite;
+}
+.glint--blue {
+  background:linear-gradient(90deg,transparent,#daffff,transparent);
+  box-shadow:0 0 5rpx rgba(171,246,255,.38); animation-duration:4.7s;
+}
+@keyframes harborShine {
+  0%,100% {opacity:0;transform:translateX(-10%) scaleX(.35);}
+  38% {opacity:.8;transform:translateX(0) scaleX(1);}
+  72% {opacity:.22;transform:translateX(12%) scaleX(.65);}
+}
+.hero__bg {
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 100%;
+  height: 100%;
+}
+
+/* 插画底部渐变遮罩：与下方木质面板无缝衔接，消除生硬切割线 */
+.hero__fade {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 110rpx;
+  background: linear-gradient(to bottom, rgba(44, 29, 20, 0) 0%, rgba(44, 29, 20, 0.55) 55%, #2c1d14 100%);
+  z-index: 2;
+  pointer-events: none;
+}
+
+/* ============ 顶栏：深棕半透明渐变，浮在插画之上 ============ */
+.header {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  z-index: 4;
+  /* 内容区与微信胶囊垂直居中对齐：胶囊中心线 - 内容高度的一半 */
+  padding-top: calc(var(--capsule-mid, 60px) - 34rpx);
+  padding-bottom: 12rpx;
+}
+
+.header__bg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(180deg, rgba(35, 22, 13, 0.92) 0%, rgba(52, 33, 20, 0.82) 100%);
+  border-bottom: 1px solid rgba(212, 169, 98, 0.45);
+  box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.45);
+}
+
+.header__inner {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 68rpx;
+  padding-left: 20rpx;
+  /* 右侧让出微信胶囊宽度 + 12px 安全间距（由 JS 按胶囊实际位置计算） */
+  padding-right: calc(var(--capsule-inset, 106px) + 8rpx);
+}
+
+/* ---- 头像：复古圆形金框 ---- */
+.avatar {
+  position: relative;
+  flex-shrink: 0;
+  width: 76rpx;
+  height: 76rpx;
+  /* 底部略微溢出顶栏下沿，增强立体层次 */
+  margin-bottom: -8rpx;
+  border-radius: 50%;
+  box-shadow: 0 6rpx 12rpx rgba(0, 0, 0, 0.55);
+}
+
+.avatar__img {
+  width: 100%;
+  height: 100%;
+  border-radius: 50%;
+  display: block;
+}
+
+/* 金属光泽边框：外金环 + 内暗线 + 顶部高光 */
+.avatar__ring {
+  position: absolute;
+  left: -5rpx;
+  top: -5rpx;
+  right: -5rpx;
+  bottom: -5rpx;
+  border-radius: 50%;
+  border: 4rpx solid #d4a455;
+  background:
+    linear-gradient(180deg, rgba(255, 240, 190, 0.55) 0%, rgba(255, 240, 190, 0) 42%);
+  box-shadow:
+    inset 0 0 0 2rpx rgba(74, 44, 18, 0.85),
+    inset 0 2rpx 4rpx rgba(255, 245, 200, 0.6),
+    0 0 0 2rpx rgba(58, 32, 11, 0.9);
+  pointer-events: none;
+}
+
+.header__id {
+  flex: 1;
+  min-width: 0;
+  margin-left: 14rpx;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+}
+
+.header__name {
+  font-size: 26rpx;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #fff8e6;
+  text-shadow: 0 2rpx 4rpx rgba(0, 0, 0, 0.75);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.header__lv {
+  display: flex;
+  align-items: center;
+  margin-top: 5rpx;
+}
+
+/* 等级牌：金色渐变底 + 深色字 */
+.lv-plate {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 28rpx;
+  padding: 0 8rpx;
+  border-radius: 6rpx;
+  background: linear-gradient(180deg, #f0c673 0%, #b87d2c 100%);
+  border: 2rpx solid #f7d58e;
+  box-shadow: 0 2rpx 4rpx rgba(0, 0, 0, 0.4);
+}
+
+.lv-plate__text {
+  font-size: 19rpx;
+  font-weight: 700;
+  color: #3a2208;
+  letter-spacing: 1rpx;
+}
+
+.header__title {
+  flex: 1;
+  min-width: 0;
+  margin-left: 8rpx;
+  font-size: 20rpx;
+  color: #f0d79a;
+  text-shadow: 0 1rpx 3rpx rgba(0, 0, 0, 0.7);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* ---- 货币胶囊：深棕底 + 细金边 ---- */
+.header .header__title {display:none;}
+.header .header__id {overflow:hidden; margin:0 10rpx;}
+.header .wallet {height:34rpx;max-width:152rpx;overflow:hidden;}
+.header .wallet__icon {width:28rpx;height:28rpx;}
+.header .wallet__num {font-size:20rpx;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+.header__wallet {
+  flex-direction:column;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+}
+
+.wallet {
+  display: flex;
+  align-items: center;
+  height: 42rpx;
+  padding: 0 10rpx 0 4rpx;
+  border-radius: 21rpx;
+  background: linear-gradient(180deg, rgba(58, 36, 20, 0.95) 0%, rgba(34, 20, 11, 0.95) 100%);
+  border: 2rpx solid rgba(212, 169, 98, 0.55);
+  box-shadow: inset 0 1rpx 0 rgba(255, 233, 168, 0.18), 0 2rpx 5rpx rgba(0, 0, 0, 0.5);
+}
+
+.wallet__icon {
+  flex-shrink: 0;
+  width: 32rpx;
+  height: 32rpx;
+}
+
+.wallet__num {
+  margin-left: 4rpx;
+  font-size: 21rpx;
+  font-weight: 700;
+  color: #fff3c4;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+/* ============ 品牌区 ============ */
+.brand__logo {
+  position: absolute;
+  left: 50%;
+  /* 从顶栏底边再往下，不硬编码状态栏偏移 */
+  top: calc(var(--capsule-mid, 60px) + 62rpx);
+  width: 300rpx;
+  height: 164rpx;
+  margin-left: -150rpx;
+  z-index: 3;
+}
+
+/* ============ 右侧三个悬浮按钮 ============
+   整体下移到顶栏下方 20rpx，完全落在插画区域内，不骑在顶栏分界线上。
+   外框统一用 CSS 画：深棕圆底 + 2px 黄铜金框 + 柔和投影，
+   素材图片只提供图标（素材自带绿/蓝外圈，缩小后被金框盖住）。 */
+@keyframes portFloat {
+  0%,100% { transform:translateY(0); }
+  50% { transform:translateY(-5rpx); }
+}
+.port-motion.mode-room .card__art, .port-motion.mode-ai .card__art { animation:portFloat 4s ease-in-out infinite; }
+.port-motion.mode-ai .card__art { animation-delay:-2s; }
+.edit-pin {
+  position:absolute; bottom:1rpx; right:1rpx; z-index:2;
+  width:28rpx; height:28rpx; border-radius:50%; background:#ffda82;
+  border:2rpx solid #583818; display:flex; align-items:center; justify-content:center;
+}
+.edit-pencil { width:15rpx; height:5rpx; background:#49301b; transform:rotate(-45deg); border-right:3rpx double #ffda82; }
+.shortcuts .shortcut.shortcut-down { background:#126363; border-color:#fff0ab; }
+.deck__grid .mode-room .card__title,.deck__grid .mode-ai .card__title { font-size:34rpx; letter-spacing:2rpx; }
+.deck__grid .mode-room .card__desc { color:#fff0c9; }
+.deck__grid .mode-ai .card__desc { color:#c5f6ef; }
+@media (max-height: 650px) {
+  .deck__grid .mode-room .card__title,.deck__grid .mode-ai .card__title { font-size:29rpx; }
+}
+.shortcuts {
+  position: absolute;
+  right: 20rpx;
+  top: calc(var(--capsule-mid, 60px) + 34rpx + 20rpx);
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  gap: 18rpx;
+}
+
+.shortcut {
+  width: 72rpx;
+  height: 72rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: rgba(42, 26, 16, 0.85);
+  border: 4rpx solid #d4a455;
+  box-shadow:
+    inset 0 2rpx 4rpx rgba(255, 240, 190, 0.28),
+    inset 0 -3rpx 6rpx rgba(0, 0, 0, 0.5),
+    0 6rpx 14rpx rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+  transition: transform 0.12s ease-out;
+}
+
+.shortcut:active {
+  transform: scale(0.92);
+}
+
+.shortcut__icon {display:block;width:44rpx;height:44rpx;flex:none;}
+.profile-mask {position:fixed;top:0;bottom:0;left:0;right:0;z-index:9999;background:rgba(4,15,20,.78);display:flex;justify-content:center;align-items:center;}
+.captain {display:block;width:600rpx;padding:36rpx;text-align:center;color:#ffe3ad;background:#123942;border:3rpx solid #d4a455;border-radius:28rpx;font-size:34rpx;}
+.captain button {background:transparent;color:#ffdc93;font-size:28rpx;}
+.captain button::after {border:none;}
+.captain image {display:block;width:136rpx;height:136rpx;margin:24rpx auto 0;border-radius:50%;border:4rpx solid #dbad64;}
+.captain input {height:90rpx;background:#082833;color:white;border-radius:16rpx;margin:20rpx 0;font-size:30rpx;}
+.captain-actions {display:flex;gap:18rpx;}
+.captain-actions button {flex:1;background:#20505c;}
+.captain-actions button:last-child {background:#ffd583;color:#48280e;}
+
+/* ============ 下半部：卡片 + 跑马灯 ============
+   flex:1 自动填满 hero 以下的剩余空间；跑马灯用 margin-top:auto 推到最底，
+   紧贴底部导航上方，中间不留空洞。 */
+.deck {
+  position: relative;
+  flex: 40 1 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 0 20rpx;
+  /* 底部留出导航栏高度：导航是 fixed 不占文档流 */
+  padding-bottom: calc(var(--nav-h, 143rpx) + var(--safe-b, 0px));
+  z-index: 3;
+}
+
+.deck .deck__grid { grid-template-rows: 1.55fr 1fr; }
+.deck .card { min-height:0; min-width:0; border-radius:22rpx; }
+.deck .mode-room, .deck .mode-ai { order:-1; flex-direction:column; justify-content:center; text-align:center; gap:4rpx; }
+.deck .save-menu {position:absolute;right:10rpx;top:10rpx;z-index:5;padding:16rpx 14rpx;color:#ffe1a2;background:#103942;border-radius:14rpx;font-size:22rpx;}
+.deck .mode-ai { background:linear-gradient(155deg,#237079,#103942); }
+.deck .mode-room { background:linear-gradient(155deg,#a55327,#62291c); }
+.deck .card__en {display:none;}
+.deck .mode-room .card__art,.deck .mode-ai .card__art {position:static;transform:none;height:43%;width:42%;margin:0;}
+.deck .card__body {padding:0;margin:0;flex:0 1 auto;min-width:0;}
+.deck .mode-room .card__body,.deck .mode-ai .card__body {align-items:center;}
+.deck .card__desc {font-size:21rpx;color:#ffe6b7;margin-top:4rpx;}
+.deck .card__title {font-size:32rpx;color:#ffedbc;}
+.lobby .deck {flex:46 1 0;}
+@media (max-height:680px){.deck .card__desc{display:none;}}
+.deck__grid {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  grid-template-rows: repeat(2, 1fr);
+  gap: 16rpx;
+  padding-top: 16rpx;
+  /* grid 拿满 deck 剩余空间，跑马灯靠 margin-top:auto 贴底 */
+  flex: 1;
+  min-height: 0;
+}
+
+/* ============ 卡片：统一的复古立体木板框体 ============
+   四张卡共用同一套框体：木板底 + 内高光/阴影 + 四角黄铜包角。
+   主推卡只换底色与文字色，框体结构完全一致。 */
+.card {
+  position: relative;
+  /* 高度随 deck 剩余空间伸缩：deck 是 flex 列，grid 拿 flex:1，
+     卡片再按 100% 撑满 —— 矮屏不溢出、高屏不留空洞。 */
+  height: 100%;
+  min-height: 150rpx;
+  display: flex;
+  align-items: center;
+  padding: 0 14rpx;
+  border-radius: 16rpx;
+  transition: transform 0.14s ease-out;
+}
+
+.card--hover {
+  transform: scale(0.96);
+}
+
+/* 框体：木纹质感 + 内高光 + 外投影 */
+.card__frame {
+  position: absolute;
+  left: 0;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  border-radius: 16rpx;
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.14) 0%, rgba(255, 255, 255, 0) 30%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.035) 0,
+      rgba(255, 255, 255, 0.035) 2rpx,
+      rgba(0, 0, 0, 0.05) 2rpx,
+      rgba(0, 0, 0, 0.05) 11rpx
+    ),
+    linear-gradient(180deg, #6a4526 0%, #52331b 55%, #3f2613 100%);
+  border: 3rpx solid #b8893f;
+  box-shadow:
+    inset 0 0 0 2rpx rgba(0, 0, 0, 0.3),
+    inset 0 3rpx 0 rgba(255, 233, 168, 0.22),
+    0 8rpx 18rpx rgba(0, 0, 0, 0.5);
+}
+
+/* 四角黄铜包角 */
+.card__corner {
+  position: absolute;
+  width: 22rpx;
+  height: 22rpx;
+  border: 3rpx solid #d4a455;
+  background: radial-gradient(circle at 35% 35%, #f3d28a 0%, #b8893f 60%, #8a5a22 100%);
+  box-shadow: 0 1rpx 3rpx rgba(0, 0, 0, 0.6);
+  z-index: 2;
+}
+
+.card__corner--tl {
+  left: 3rpx;
+  top: 3rpx;
+  border-radius: 12rpx 0 8rpx 0;
+  border-right: none;
+  border-bottom: none;
+}
+
+.card__corner--tr {
+  right: 3rpx;
+  top: 3rpx;
+  border-radius: 0 12rpx 0 8rpx;
+  border-left: none;
+  border-bottom: none;
+}
+
+.card__corner--bl {
+  left: 3rpx;
+  bottom: 3rpx;
+  border-radius: 0 8rpx 0 12rpx;
+  border-right: none;
+  border-top: none;
+}
+
+.card__corner--br {
+  right: 3rpx;
+  bottom: 3rpx;
+  border-radius: 8rpx 0 12rpx 0;
+  border-left: none;
+  border-top: none;
+}
+
+/* 主推卡：琥珀金渐变底 + 深棕文字 */
+.card--primary .card__frame {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0) 36%),
+    linear-gradient(180deg, #f6d88c 0%, #d99b38 55%, #b5731d 100%);
+  border-color: #fff3c4;
+  box-shadow:
+    inset 0 0 0 2rpx rgba(120, 70, 14, 0.45),
+    inset 0 3rpx 0 rgba(255, 255, 255, 0.6),
+    0 8rpx 20rpx rgba(0, 0, 0, 0.5),
+    0 0 18rpx rgba(246, 216, 140, 0.35);
+}
+
+.card--primary .card__corner {
+  border-color: #fff3c4;
+}
+
+/* 图标：素材是抠透明的纯图标（原 70x80），略放大增强辨识度 */
+.card__art {
+  position: relative;
+  flex-shrink: 0;
+  width: 92rpx;
+  height: 105rpx;
+  z-index: 1;
+  filter: drop-shadow(0 3rpx 5rpx rgba(0, 0, 0, 0.55));
+}
+
+.card__body {
+  position: relative;
+  flex: 1;
+  min-width: 0;
+  margin-left: 10rpx;
+  display: flex;
+  flex-direction: column;
+  z-index: 1;
+}
+
+/* 三层字号与透明度梯度：主标题（最大、最亮）→ 英文副标题（金色小字）→ 说明（最淡） */
+.card__title {
+  font-size: 29rpx;
+  font-weight: 700;
+  line-height: 1.2;
+  color: #fff8e6;
+  text-shadow: 0 2rpx 0 rgba(30, 16, 4, 0.75), 0 3rpx 6rpx rgba(0, 0, 0, 0.45);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card__en {
+  margin-top: 3rpx;
+  font-size: 17rpx;
+  letter-spacing: 1rpx;
+  color: #e8c88a;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card__desc {
+  margin-top: 8rpx;
+  font-size: 19rpx;
+  color: rgba(245, 227, 192, 0.72);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.card--primary .card__title {
+  color: #3a200b;
+  text-shadow: 0 1rpx 0 rgba(255, 255, 255, 0.55);
+}
+
+.card--primary .card__en {
+  color: rgba(58, 32, 11, 0.82);
+}
+
+.card--primary .card__desc {
+  color: rgba(58, 32, 11, 0.7);
+}
+
+/* ============ 跑马灯公告条 ============
+   通栏深色半透明条 + 上下极细金线；margin-top:auto 把它推到底部导航正上方。 */
+.announce {
+  position: relative;
+  display: flex;
+  align-items: center;
+  height: 60rpx;
+  /* margin-top:auto 把它推到 deck 底部 —— 紧贴底部导航正上方，中间不留空洞 */
+  margin: auto -20rpx 0;
+  padding: 0 20rpx;
+  background: rgba(20, 12, 7, 0.65);
+  border-top: 1px solid rgba(212, 169, 98, 0.2);
+  border-bottom: 1px solid rgba(212, 169, 98, 0.2);
+}
+
+.announce__icon {
+  flex-shrink: 0;
+  width: 32rpx;
+  height: 32rpx;
+  margin-right: 10rpx;
+}
+
+.announce__text {
+  flex: 1;
+  min-width: 0;
+  font-size: 22rpx;
+  color: #f5e3c0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.announce__online {
+  flex-shrink: 0;
+  display: flex;
+  align-items: baseline;
+  margin-left: 12rpx;
+  padding-left: 14rpx;
+  border-left: 1px solid rgba(212, 169, 98, 0.35);
+}
+
+.announce__online-label {
+  font-size: 19rpx;
+  color: #c9a26a;
+}
+
+.announce__online-num {
+  margin: 0 4rpx;
+  font-size: 24rpx;
+  font-weight: 700;
+  color: #f6d88c;
+  font-variant-numeric: tabular-nums;
+}
+
+.announce__online-unit {
+  font-size: 19rpx;
+  color: #c9a26a;
+}

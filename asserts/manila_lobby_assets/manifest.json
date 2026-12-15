@@ -1,0 +1,191 @@
+[
+  {
+    "file": "00_reference/lobby_reference_full.png",
+    "size": [
+      941,
+      1672
+    ],
+    "type": "crop",
+    "note": "Full approved reference; visual reference only, not a flattened production screen."
+  },
+  {
+    "file": "01_brand/manila_logo_scene.png",
+    "size": [
+      430,
+      235
+    ],
+    "type": "crop",
+    "note": "Logo with surrounding sky and ship-wheel pixels; not a clean transparent logo layer."
+  },
+  {
+    "file": "02_background/harbor_scene_reference.png",
+    "size": [
+      941,
+      780
+    ],
+    "type": "crop",
+    "note": "Harbor artwork reference slice. The source is flattened and still contains some overlaid UI pixels."
+  },
+  {
+    "file": "03_header/captain_avatar.png",
+    "size": [
+      140,
+      142
+    ],
+    "type": "transparent crop",
+    "note": "Circular captain portrait crop with transparent corners."
+  },
+  {
+    "file": "03_header/player_name_level_bar.png",
+    "size": [
+      256,
+      97
+    ],
+    "type": "crop",
+    "note": "Player name and level bar."
+  },
+  {
+    "file": "03_header/coin_balance_control.png",
+    "size": [
+      222,
+      65
+    ],
+    "type": "crop",
+    "note": "Coin balance and plus control."
+  },
+  {
+    "file": "03_header/gold_balance_control.png",
+    "size": [
+      192,
+      65
+    ],
+    "type": "crop",
+    "note": "Gold balance and plus control."
+  },
+  {
+    "file": "04_quick_actions/settings.png",
+    "size": [
+      93,
+      93
+    ],
+    "type": "transparent crop",
+    "note": "Circular shortcut button crop with transparent corners."
+  },
+  {
+    "file": "04_quick_actions/mail.png",
+    "size": [
+      93,
+      93
+    ],
+    "type": "transparent crop",
+    "note": "Circular shortcut button crop with transparent corners."
+  },
+  {
+    "file": "04_quick_actions/ranking_shortcut.png",
+    "size": [
+      93,
+      93
+    ],
+    "type": "transparent crop",
+    "note": "Circular shortcut button crop with transparent corners."
+  },
+  {
+    "file": "05_mode_cards/create_join_room.png",
+    "size": [
+      438,
+      224
+    ],
+    "type": "transparent crop",
+    "note": "Create/join room card. Quick Match deliberately excluded."
+  },
+  {
+    "file": "05_mode_cards/ai_practice.png",
+    "size": [
+      447,
+      223
+    ],
+    "type": "transparent crop",
+    "note": "AI practice card."
+  },
+  {
+    "file": "05_mode_cards/ranked_season.png",
+    "size": [
+      438,
+      223
+    ],
+    "type": "transparent crop",
+    "note": "Ranked season card; ranking system retained."
+  },
+  {
+    "file": "06_system/system_announcement_bar.png",
+    "size": [
+      941,
+      71
+    ],
+    "type": "crop",
+    "note": "System announcement and online count strip."
+  },
+  {
+    "file": "07_bottom_navigation/bottom_navigation_full.png",
+    "size": [
+      941,
+      224
+    ],
+    "type": "crop",
+    "note": "Full six-item bottom navigation strip."
+  },
+  {
+    "file": "07_bottom_navigation/tab_1_lobby.png",
+    "size": [
+      157,
+      224
+    ],
+    "type": "crop",
+    "note": "Individual bottom navigation tab crop with icon, label, and wood background."
+  },
+  {
+    "file": "07_bottom_navigation/tab_2_rules.png",
+    "size": [
+      157,
+      224
+    ],
+    "type": "crop",
+    "note": "Individual bottom navigation tab crop with icon, label, and wood background."
+  },
+  {
+    "file": "07_bottom_navigation/tab_3_history.png",
+    "size": [
+      157,
+      224
+    ],
+    "type": "crop",
+    "note": "Individual bottom navigation tab crop with icon, label, and wood background."
+  },
+  {
+    "file": "07_bottom_navigation/tab_4_collections.png",
+    "size": [
+      157,
+      224
+    ],
+    "type": "crop",
+    "note": "Individual bottom navigation tab crop with icon, label, and wood background."
+  },
+  {
+    "file": "07_bottom_navigation/tab_5_ranks.png",
+    "size": [
+      157,
+      224
+    ],
+    "type": "crop",
+    "note": "Individual bottom navigation tab crop with icon, label, and wood background."
+  },
+  {
+    "file": "07_bottom_navigation/tab_6_settings.png",
+    "size": [
+      156,
+      224
+    ],
+    "type": "crop",
+    "note": "Individual bottom navigation tab crop with icon, label, and wood background."
+  }
+]

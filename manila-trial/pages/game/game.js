@@ -1,0 +1,1572 @@
+/**
+ * 对局牌桌页
+ *
+ * 职责：把引擎状态渲染成牌桌，把玩家点击转成动作，并驱动 AI 依次行动。
+ * 所有规则判断都在 engine/ 里，这里不做任何规则计算。
+ *
+ * 座位约定：0 号是玩家本人，1..n-1 是 AI。
+ *
+ * 代码结构（拆成四个模块，各管一件事）：
+ *   layout.js     牌桌坐标常量（单一数据源，注入 CSS 变量）
+ *   board-view.js 引擎状态 + 显示层 → 牌桌视图模型
+ *   panel.js      当前阶段的可操作面板（选项组 + 主/次按钮）
+ *   timeline.js   引擎事件 → 动画时间轴
+ * 本文件只留：生命周期、流程驱动（pump / runAI）、玩家操作、借款与弹层。
+ *
+ * 动画：commit() 拿到引擎事件后排出时间轴，播放期间锁定输入；
+ * 显示层 this.disp 覆盖引擎状态（船位、骰子、飘字），播完再交还引擎状态。
+ */
+
+const E = require('../../engine/engine');
+const AI = require('../../engine/ai');
+const R = require('../../engine/rules-data');
+const store = require('../../utils/store');
+const Prof = require('../../utils/profile');
+const RC = require('../../utils/room-config');
+const L = require('./layout');
+const V = require('./board-view');
+const P = require('./panel');
+const TL = require('./timeline');
+
+const TRACK_MAX = R.SHIP.trackMax;
+
+Page({
+  data: {
+    statusBarHeight: 0,
+    safeBottom: 0,
+    // 顶部 HUD 的上内边距：状态栏与微信胶囊二者取大，保证右侧货物栏永不被胶囊遮挡
+    hudTop: 0,
+    ready: false,
+
+    // 顶部
+    voyage: 1,
+    phaseName: '',
+    phaseGroup: '',
+    phaseHint: '',
+    stageTitle: '',
+    stageSub: '',
+    stageLive: false,
+    turnSeat: -1,
+    turnName: '',
+    isMyTurn: false,
+    clockLimit: 0, clockLeft: 0, clockMode: 0, autoPlaying: false,
+    // 联机房间的规则文案（「30 秒/步」/「不限时」），由 room_state 下发
+    turnLimitText: '',
+    // 我正在被托管（服务端 auto_play 的镜像），与本地「连续超时托管」的 autoPlaying 分开
+    meAuto: false,
+    autoPending: false,
+    latest: '',
+    busy: false,
+
+    // 玩家条
+    seats: [],
+
+    // 牌桌
+    boardStyle: '',
+    lanes: [],
+    harbor: [],
+    dock: [],
+    pirate: [],
+    pilot: [],
+    insurance: null,
+    diceView: [],
+    floats: [],
+    ripples: [],
+    banner: null,
+
+    // 黑市
+    prices: [],
+
+    // 我的资产
+    loan: { borrow: R.LOAN.borrow, redeem: R.LOAN.redeem },
+    // 我的座位色（托盘帮众、资产区色条）。render 里会按 this.me 重算
+    myColor: V.SEAT_COLORS[0],
+    myCash: 0,
+    myAccomplices: 0,
+    myMeeples: [],
+    myPlusSlots: [],
+    myShares: [],
+    myWealth: 0,
+    payable: 0,
+    myCashFlash: false,
+
+    // 操作区
+    panelType: 'wait',
+    choiceGroups: [],
+    primary: { label: '', sub: '', disabled: true, gold: false, action: '' },
+    secondary: null,
+    choicePick: {},
+    cargoPick: [],
+    starts: [3, 3, 3],
+    startsSum: 9,
+    pilotMoves: [],
+    pilotMax: 1,
+    // 海盗挤人：船满时由面板给出「登上哪条船 + 挤掉哪一格」，提交时带上
+    boardEject: null,
+
+    // 弹层
+    showLog: false,
+    log: [],
+    showEV: true,
+    showLoan: false,
+    settle: null,
+    ranking: null,
+    settleHidden: false,
+    rankingHidden: false,
+
+    // 金币账本（联机对局结算后写入，见 onGameOver）
+    coinDelta: 0,
+    coinTotal: 0,
+    coinHint: '',
+
+    // 元信息
+    levelName: '',
+    playerCount: 4,
+
+    // 我的座位号。人机对战恒为 0；联机时由房间分配
+    me: 0,
+    // 联机对局（好友房间）。为 true 时：
+    //   · 不显示到港/被劫概率与各点位的预估收益（那是给新手的人机辅助）
+    //   · 不跑本地 AI，动作由房间的动作日志驱动
+    online: false,
+    away: {},
+    // 主动托管的座位（键为座位号字符串）。由 room_state / 心跳下发，
+    // 模板里用来给座位卡打「托管」角标、并把它当 AI 席位驱动。
+    autoSeats: {},
+    awayHint: '',
+    roomCode: '',
+    onlineState: '' // '' | 'connecting' | 'synced' | 'offline'
+  },
+
+  onLoad(query) {
+    const app = getApp();
+    const sys = app.getSystem();
+
+    // 联机：链接带 room（房间 id）就进联机模式。
+    // ⚠️ 座位 / 种子 / 人数 / 规则变体**一律由服务端 room_state 决定**，
+    // 这里的 URL 参数只是占位，startOnline() 拿到服务端返回后会整体重建牌局。
+    const roomId = query.room ? parseInt(query.room, 10) : 0;
+    const online = roomId > 0;
+    const resume = require('../../utils/resume');
+    const loading = !online && query.resume === '1';
+    const saved = loading && resume.read();
+    if (loading) {
+      try {
+        this.game = resume.restore(saved);
+        query = {n:saved.init.playerCount,level:saved.level,seed:saved.init.seed,guide:saved.guided?'1':'0'};
+      } catch(err) {
+        wx.showModal({title:'无法恢复存档',content:'存档不完整或版本不兼容，原记录已保留。',showCancel:false,success:()=>wx.navigateBack()});
+        return;
+      }
+    }
+    this.guided = !online && query.guide === '1';
+    this.seenGuide = {};
+
+    const playerCount = Math.min(5, Math.max(3, parseInt(query.n, 10) || 4));
+    const level = ['easy', 'normal', 'hard'].indexOf(query.level) >= 0 ? query.level : 'normal';
+    const seed = parseInt(query.seed, 10) || (Date.now() % 100000);
+
+    // 动画播放期间锁输入；初始化为 false，避免未定义
+    this.busy = false;
+    this.timers = [];
+    this.levels = [level].concat(Array.from({ length: playerCount - 1 }, () => level));
+    this.rng = AI.makeRng(seed);
+    this.seed = seed;
+    this.playerCount = playerCount;
+    // 我的座位。人机对战恒为 0；联机时先占位，startOnline() 里由服务端覆盖。
+    this.me = 0;
+    this.roomId = roomId;
+    this.humanCount = online ? 1 : playerCount;
+
+    const profile = store.getProfile();
+    const names = [profile.nickname || '你'].concat(['阿昌', '玛丽亚', '老周', '安娜'].slice(0, playerCount - 1));
+
+    // 开局设置页传来的规则变体（存疑点开关）
+    let config;
+    if (query.cfg) {
+      try {
+        config = JSON.parse(decodeURIComponent(query.cfg));
+      } catch (e) {
+        config = undefined;
+      }
+    }
+    // 联机时这里建的局只是占位（保证 render 不崩），服务端返回后会重建
+    if (!loading) this.game = E.createGame({ playerCount, seed, names, config });
+    if (!online) {
+      this.practiceLog = saved || {init:{playerCount,seed,names,config},level,guided:this.guided,steps:[],draws:0};
+      this.rng = resume.random(this.practiceLog);
+      if (!loading) this.checkpoint();
+    }
+
+    const settings = store.getSettings();
+    const prefs = require('../../utils/practice').resolve(settings.practice,this.guided,online);
+    this.setData({clockLimit:prefs.seconds,clockLeft:prefs.seconds,clockMode:prefs.mode});
+    this.playRate = prefs.rate || 1;
+    this.aiDelay = prefs.delay || (settings.animation === false ? 160 : 620);
+    this.autoNext = !!settings.autoNextRound;
+    // 动画开关：设置里关掉、或链接带 anim=0（测试用）时不播动画，直接推进
+    this.animOn = prefs.rate !== 0 && settings.animation !== false && query.anim !== '0';
+    // 震动反馈开关
+    this.vibrateOn = settings.vibrate !== false && typeof wx !== 'undefined' && !!wx.vibrateShort;
+
+    const hudTop = this.computeHudTop(sys);
+    // 初始无选项组；render() 会在选项组数量变化时重算 boardStyle
+    this.lastGroups = 0;
+    this.setData({
+      statusBarHeight: sys.statusBarHeight || 0,
+      safeBottom: sys.safeBottom || 0,
+      hudTop,
+      captainAvatar: profile.avatar || profile.avatarData || '',
+      levelName: AI.LEVELS[level].name,
+      playerCount,
+      rewardMotion: this.animOn,
+      showEV: !online,
+      me: this.me,
+      online,
+      roomCode: query.code || '',
+      onlineState: online ? 'connecting' : '',
+      // 地图缩放系数与上移量按牌桌实际高度算（见 layout.mapFit）
+      boardStyle: L.cssVarString(sys.windowWidth || 375, this.boardHeight(sys, hudTop, 0)),
+      ready: !online
+    });
+    if (online) return this.startOnline();
+    this.resetDisp();
+    this.pump();
+  },
+
+  /**
+   * 联机：先向服务端确认「我是谁」，再开始同步动作日志。
+   *
+   * ⚠️ 座位、种子、人数**一律以服务端 room_state 的返回为准**，不信任 URL 参数：
+   * URL 里的 seat=2 改一下就能用别人的视角看暗牌。服务端按登录 uid 查座位，
+   * 客户端改不了。
+   *
+   * 建局参数（种子、人数、规则变体）也必须等服务端返回后才能确定 ——
+   * 所以联机时先不建局，拿到 room_state 再建。
+   */
+  async startOnline() {
+    const O = require('./online');
+    const { cloud } = require('../../utils/cloud');
+
+    let st;
+    try {
+      const session = await cloud.auth.getSession();
+      if (!session.data || session.error) throw new Error('请先进入好友房间登录');
+      const { data, error } = await cloud.database.rpc('room_state', { p_room_id: this.roomId });
+      if (error || !data) throw new Error((error && error.message) || '无法读取房间');
+      st = data;
+    } catch (e) {
+      this.setData({ onlineState: 'offline' });
+      wx.showModal({
+        title: '无法进入房间',
+        content: (e && e.message) || '房间不存在，或你不在这个房间里',
+        showCancel: false,
+        success: () => {
+          const pages = getCurrentPages();
+          if (pages.length > 1) wx.navigateBack();
+          else wx.switchTab({ url: '/pages/lobby/lobby' });
+        }
+      });
+      return;
+    }
+
+    if (this.dead) return;
+
+    // 按服务端返回重建牌局
+    this.me = st.mySeat;
+    this.seed = st.seed;
+    this.playerCount = st.playerCount;
+    this.humanCount = st.humans;
+    this.levels = Array.from({ length: st.playerCount }, () => 'normal');
+
+    const botNames = ['阿昌', '玛丽亚', '老周', '安娜'];
+    // 真人座位用服务端下发、已按显示层过滤的昵称；空位仍用固定 AI 名。
+    const names = Array.from({ length: st.playerCount }, (_, s) => {
+      const n = st.names && st.names[String(s)];
+      return n ? Prof.displayName(n, '玩家') : botNames[s % botNames.length];
+    });
+    this.game = E.createGame({
+      playerCount: st.playerCount,
+      seed: st.seed,
+      names,
+      config: st.config || {}
+    });
+
+    // 房间级的每步时限与超时托管（建房时由房主选定，随 room_state 下发）。
+    // 联机时它取代本地设置里的「每步时限」—— 一局里只能有一个计时口径。
+    const roomCfg = this.roomCfg = RC.normalize({ turnSeconds: st.turnSeconds, turnAuto: st.turnAuto });
+    this.autoSeats = st.autoSeats || {};
+
+    this.setData({
+      me: this.me,
+      playerCount: st.playerCount,
+      roomCode: st.code || '',
+      onlineState: 'connecting',
+      clockLimit: roomCfg.seconds,
+      clockLeft: roomCfg.seconds,
+      // 联机的「托管」是房间设置，不是本地超时策略：本地只负责跟着服务端走
+      clockMode: 0,
+      turnLimitText: RC.label(roomCfg.seconds)
+    });
+    this.resetDisp();
+    this.render();
+
+    this.replayed = 0;
+    this.net = O.createOnline({
+      initialSeq: st.actions.length,
+      turn: () => this.playingEvents || (this.remoteQueue || []).length || this.game.phase === E.PHASE.GAME_OVER ? -1 : E.currentSeat(this.game),
+      presence: (info,seat) => this.onPresence(info,seat),
+      roomId: this.roomId,
+      me: this.me,
+      seed: this.seed,
+      humanCount: this.humanCount,
+      onActions: (rows) => this.applyRemote(rows),
+      onStatus: (s) => {
+        if (this.dead) return;
+        this.setData({ onlineState: s });
+      }
+    });
+    this.setData({ready:true}, () => this.fitBoard());
+    try { wx.setStorageSync('recentRoom:'+wx.getStorageSync('roomWeChatUid'),st.code); } catch (_) {}
+    this.applyRemote(st.actions, true);
+    if (!this.dead && !this.backgrounded && this.game.phase !== E.PHASE.GAME_OVER) this.net.start();
+  },
+
+  onToggleAuto() {
+    if (this.dead || !this.data.online || !this.net) return;
+    const next = !this.data.meAuto;
+    this.setData({ autoPending: true });
+    const { cloud } = require('../../utils/cloud');
+    cloud.database.rpc('room_set_auto', { p_room_id: this.roomId, p_auto: next })
+      .then(({ error }) => {
+        if (this.dead) return;
+        if (error) {
+          this.setData({ autoPending: false });
+          wx.showToast({ title: error.message || '托管设置未确认', icon: 'none' });
+          return;
+        }
+        this.setData({ meAuto: next, autoPending: false });
+        wx.showToast({ title: next ? '已托管，AI 代你操作' : '已收回操作权', icon: 'none' });
+        // 收回后如果正轮到自己，立刻开始计时；托管后让其他端接手
+        if (!next) this.syncClock();
+        if (next && this.net) this.net.pulseNow();
+      })
+      .catch(() => {
+        if (!this.dead) this.setData({ autoPending: false });
+      });
+  },
+
+  /**
+   * 收到服务端心跳后的处理：同步托管状态、更新倒计时、到点后提交代走。
+   *
+   * 判定权全在服务端：
+   *   · remaining 由服务端按「最后一条动作时间 + 房间时限」算出，不看本机时钟
+   *   · 本端只在 remaining 归 0 时提交一条 {type:'TIMEOUT'} 请求，
+   *     room_act 会再校验一次「确实到点 / 确实托管 / 确实掉线」，抢跑直接被拒
+   *   · 多端同时提交只有 seq 匹配的那条能落库，其余被「提交未确认」挡掉
+   */
+  onPresence(info, seat) {
+    if (this.dead || this.backgrounded) return;
+    // info 为 null 说明这次心跳失败（网络抖动 / 会话过期），
+    // 此时绝不能拿空的 away/auto 覆盖上一次的真实状态 —— 否则
+    // 一断网就会把「已托管」误显示成「未托管」，还会让 AI 驱动反复重入。
+    if (!info) return;
+
+    const away = info.away || {};
+    const auto = info.auto || {};
+    this.autoSeats = auto;
+
+    const me = this.me;
+    const meAuto = !!auto[me];
+    const patch = { away, meAuto };
+    // 服务端算出的剩余秒数就是所有人该看到的数字，不区分轮不轮到我：
+    // 自己的回合由本地计时器继续逐秒递减（更平滑），心跳每 6 秒回来校准一次；
+    // 别人的回合本地不计时，只靠这条心跳刷新，所以数字源头只能有一个。
+    if (typeof info.remaining === 'number') patch.clockLeft = info.remaining;
+    patch.awayHint = away[seat]
+      ? `${seat + 1}号离线 · ${info.remaining != null ? info.remaining + '秒后' : ''}代走`
+      : (auto[seat] && seat >= 0 ? `${seat + 1}号已托管 · AI 代操作中` : '');
+    this.setData(patch, () => {
+      if (this.dead) return;
+      // 我的回合：把本地计时器对齐到服务端给的秒数。
+      // 不这么做的话，本机计时器会一直按自己起表的时间递减，
+      // 网络抖动或切后台回来后就会和服务端算的「还剩几秒」对不上。
+      if (seat === me && !meAuto && typeof patch.clockLeft === 'number') {
+        const rest = Math.max(0, patch.clockLeft * 1000 - 400);
+        this.stopClock();
+        this.clockRest = rest;
+        this.syncClock();
+      }
+    });
+
+    if (seat < 0 || !this.game || E.currentSeat(this.game) !== seat) return;
+
+    // 托管席位：走常规的 AI 驱动（与 AI 补位同一条路径），不需要 TIMEOUT
+    if (auto[seat]) {
+      this.driveOnlineAI();
+      return;
+    }
+
+    // 可以作为代走依据的只有一件事：服务端算出的 remaining 归 0。
+    // 「离线」只是显示用的状态（失联 25 秒就置位），离真正该代走还差得远，
+    // 拿它当触发条件会让玩家刚切个后台就被 AI 抢走回合。
+    if (info.remaining === 0) {
+      if (seat >= this.humanCount) return;
+      const key = this.replayed + ':' + seat;
+      if (this.timeoutKey === key) return;
+      this.timeoutKey = key;
+      this.net.submit(seat, {type:'TIMEOUT'}).then(res => {
+        if (!res.ok && this.timeoutKey === key) this.timeoutKey = null;
+        this.net.refresh();
+      });
+    }
+  },
+
+  /**
+   * 把远端动作按 seq 顺序重放到本地引擎。
+   *
+   * 非法动作（引擎 validate 不过）直接跳过 —— 所有客户端都会跳过同一条，
+   * 状态仍然一致（收敛）。
+   */
+  applyRemote(rows, restoring) {
+    if (this.dead) return;
+    const queue = this.remoteQueue || (this.remoteQueue = []);
+    queue.push(...rows);
+    if (this.playingEvents) return;
+    let applied = 0;
+    let animation;
+    const processRow = (row) => {
+      if (Number(row.seq) !== this.replayed + 1) return;
+      this.replayed++;
+      if (this.data.awayHint) this.setData({awayHint:''});
+      let act = Object.assign({}, row.action, {seat: Number(row.seat)});
+      if (act.type === 'TIMEOUT') {
+        if (act.seat !== E.currentSeat(this.game) || act.seat >= this.humanCount || act.seat < 0) return;
+        act = AI.decide(this.game,act.seat,'normal',AI.makeRng((this.seed ^ this.replayed) || 1));
+        if (!act) return;
+        if (!restoring) wx.showToast({title:`${act.seat+1}号离线，AI 代操作`,icon:'none'});
+      }
+      if (!act || !act.type) return;
+      if (act.type === 'NEXT_VOYAGE') {
+        if (this.game.phase === E.PHASE.PRICE_UP) E.nextVoyage(this.game);
+        applied += 1;
+        return;
+      }
+      try {
+        const phase = this.game.phase;
+        const res = E.apply(this.game, act);
+        if (!res.ok) return;
+        applied += 1;
+        const animate = this.animOn && res.events.some(e => ['ROLL','PLUNDER','ARRIVE','DOCK','PILOT_MOVE','PIRATE_BOARD'].includes(e.type));
+        if (!restoring && !animate) this.quickSound(res.events);
+        if (!restoring && animate) {
+          animation = {events:res.events, phase};
+        }
+      } catch (e) { return; }
+    };
+    while (queue.length && !animation) {
+      if (!restoring) this.resetDisp();
+      processRow(queue.shift());
+    }
+    if (animation) {
+      this.setData({choicePick:{}, cargoPick:[], pilotMoves:[], settleHidden:false});
+      this.turnKey = null; // 动画播完后要重新判一次回合归属
+      return this.playEvents(animation.events, animation.phase);
+    }
+    if (applied) this.setData({choicePick:{}, cargoPick:[], pilotMoves:[], starts:[3,3,3], startsSum:9, settleHidden:false});
+    this.resetDisp();
+    if (!restoring) this.showTurnCue();
+    this.render();
+    if (this.game.phase === E.PHASE.GAME_OVER) {
+      this.onGameOver();
+      return;
+    }
+    // 轮到 AI 席位时推进一下（先到先得，其余端重放同一条日志）
+    this.driveOnlineAI();
+  },
+
+  chooseClock() {
+    if (this.data.online) return;
+    const limits = [0,30,60,90,120];
+    this.stopClock();
+    this.clockChoosing = true;
+    const finish = (seconds, mode) => {
+      this.clockChoosing = false;
+      if (this.dead || this.data.online) return;
+      if (seconds != null) {
+        this.misses = 0;
+        this.setData({clockLimit:seconds,clockLeft:seconds,clockMode:mode,autoPlaying:false});
+      }
+      this.syncClock();
+    };
+    wx.showActionSheet({itemList:limits.map(n=>n ? n+' 秒/步':'不限时'),fail:()=>finish(),success:({tapIndex})=>{
+      const seconds=limits[tapIndex];
+      if (!seconds || this.guided || this.dead) return finish(seconds,0);
+      wx.showActionSheet({itemList:['仅提醒','超时由 AI 代一步','先代一步，连续两次超时后持续托管'],fail:()=>finish(),success:r=>finish(seconds,r.tapIndex)});
+    }});
+  },
+  takeBack() {
+    if (this.dead || this.data.online) return;
+    this.stopClock();
+    this.misses = 0;
+    this.setData({autoPlaying:false,clockMode:0});
+    this.syncClock();
+  },
+  clockExpired() {
+    const d=this.data;
+    if (this.dead || this.backgrounded || this.busy || !d.isMyTurn || this.clockChoosing) return;
+    // 联机：本地倒计时只负责「到点提醒」，能不能代走由服务端裁决。
+    // 这里不提交任何动作，只催一次心跳 —— 服务端算出的 remaining 归 0
+    // 才会在 onPresence 里走代走流程，避免改本机时钟就能替别人落子。
+    if (d.online) {
+      if (this.net) this.net.pulseNow();
+      return;
+    }
+    if (!d.clockMode || this.guided) return wx.showToast({title:'时间到，可继续操作',icon:'none'});
+    if (!this.game || E.currentSeat(this.game)!==this.me) return;
+    const act=AI.decide(this.game,this.me,this.levels[this.me],this.rng);
+    this.misses=(this.misses || 0)+1;
+    if (d.clockMode===2 && this.misses>=2) this.setData({autoPlaying:true});
+    if (!act || !this.commit(act,true)) {
+      this.takeBack();
+      wx.showToast({title:'请手动完成这一步',icon:'none'});
+    } else if (!d.autoPlaying) wx.showToast({title:'AI 已代操作一步',icon:'none'});
+  },
+  stopClock() {
+    clearTimeout(this.clockTimer);
+    this.clockRest = null;
+    this.clockTimer = null;
+    this.clockEnd = 0;
+  },
+  syncClock() {
+    const d = this.data;
+    if (!d.clockLimit || this.dead) return;
+    // 托管中的座位由 AI 代打，没有「我的倒计时」可言
+    if (d.online && d.meAuto) { this.stopClock(); return; }
+    // 联机只对「轮到我」计时：别人的回合由服务端心跳统一下发剩余秒数，
+    // 本地不去猜他们的时钟（猜出来的数字和别人的设备不一致，比不显示更糟）
+    if (!d.isMyTurn || this.busy) { this.stopClock(); return; }
+    if (this.backgrounded || this.clockEnd || this.clockChoosing) return;
+    // 使用截止时间计算余量，避免渲染或计时器延迟累积误差。
+    const end = this.clockEnd = Date.now() + (this.clockRest == null ? (d.autoPlaying ? 2000 : d.clockLimit*1000) : this.clockRest);
+    this.clockRest = null;
+    const tick = () => {
+      if (this.clockEnd !== end || this.dead || this.backgrounded) return;
+      const ms = end - Date.now();
+      const left = Math.max(0,Math.ceil(ms/1000));
+      if (left !== d.clockLeft) this.setData({clockLeft:left});
+      if (left) this.clockTimer = setTimeout(tick,ms-(left-1)*1000);
+      else this.clockExpired();
+    };
+    tick();
+  },
+  onShow() {
+    this.backgrounded = false;
+    this.syncClock();
+    if (!this.dead && this.net && this.game.phase !== E.PHASE.GAME_OVER) this.net.start();
+    if (!this.audio) this.audio = require('../../utils/port-audio').create();
+    this.audio.show(store.getSettings());
+  },
+  onHide() {
+    this.backgrounded = true;
+    if (this.clockEnd && this.data.clockLeft > 0) {
+      const rest = Math.max(0,this.clockEnd-Date.now());
+      this.stopClock();
+      this.clockRest = rest;
+    }
+    if (this.audio) this.audio.hide();
+    if (this.net) this.net.stop();
+  },
+  retrySync() {
+    if (this.net && !this.dead && !this.backgrounded && this.data.onlineState === 'offline') {
+      this.net.stop();
+      this.net.start();
+    }
+  },
+  onUnload() {
+    this.stopClock();
+    if (this.audio) this.audio.destroy();
+    this.dead = true;
+    this.clearTimers();
+    // 联机：停掉轮询，否则页面退出后还在后台拉日志
+    if (this.net) this.net.stop();
+  },
+
+  /**
+   * 牌桌的可用高度（px）：窗口高度减去顶栏与底部三栏。
+   *
+   * 牌桌是 flex:1，高度由布局决定，JS 拿不到实际值，所以按各栏的 rpx
+   * 高度推算（与 WXSS 保持一致），用于算地图的缩放系数。
+   *
+   * ⚠️ 底部 304rpx **已经包含安全区**：.mine 是固定 190rpx 高、
+   * safe-bottom 是它的下内边距，不再额外加 safeB。
+   * （原先写成 `304 * rpx + safeB`，在 375×812 上比实际少算 34px，
+   * 这就是档案里记的「估算与实际差 34px」的来源。）
+   *
+   * @param {object} sys 系统信息
+   * @param {number} hudTop 顶部 HUD 的上内边距（px）
+   * @param {number} [groups] 当前选项组数量（0–2），每组多占 59.5rpx
+   */
+  boardHeight(sys, hudTop, groups) {
+    const width = sys.windowWidth || 375;
+    const height = sys.windowHeight || 812;
+    const rpx = width / 750;
+    // 顶栏：hudTop + 内容区 154rpx（阶段卡/行情条约 90rpx + 玩家条约 64rpx）
+    // 底部：操作栏 78rpx + 播报条 36rpx + 资产区 190rpx = 304rpx
+    // ⚠️ hudTop 必须由调用方传入，不能读 this.data.hudTop ——
+    // 调用发生在同一个 setData 里，此时 data 还没更新，读到的是 0。
+    const topH = (hudTop || 0) + 154 * rpx;
+    const actionH = (L.ACTION.baseRpx + L.ACTION.perGroupRpx * (groups || 0)) * rpx;
+    const bottomH = actionH + 36 * rpx + 190 * rpx;
+    // 矮屏（≤760px）媒体查询给牌桌保底 400px，整页改为可纵向滚动
+    const minH = height <= 760 ? 400 : 200;
+    return Math.max(minH, height - topH - bottomH);
+  },
+
+  /**
+   * 算地图缩放系数所需的 boardStyle 字符串。
+   *
+   * 牌桌高度会随选项组出现/消失而变（实测 497 / 467 / 438px），
+   * 缩放系数必须跟着重算，否则 0 格船尾会被牌桌底裁掉。
+   *
+   * @param {number} groups 当前选项组数量
+   */
+  boardStyleFor(groups) {
+    const app = getApp();
+    const sys = app.getSystem();
+    const hudTop = this.data.hudTop || this.computeHudTop(sys);
+    const boardW = sys.windowWidth || 375;
+    const boardH = this.boardHeight(sys, hudTop, groups);
+    return L.cssVarString(boardW, boardH);
+  },
+
+  /**
+   * 顶部 HUD 的起始高度（px）。
+   *
+   * 右上角的微信胶囊按钮是系统画的，不受页面控制。货物价格轨在它正下方时
+   * 会被遮住一截（真机截图确认过）。这里取「状态栏高度」与「胶囊底边 + 6px」
+   * 的较大者，让整条 HUD 落在胶囊下方的安全区里 —— 比「只给右侧留间距」
+   * 更稳：后者在窄屏上会把 4 张货物卡挤到没法看。
+   *
+   * 拿不到胶囊信息时（个别环境、或开发工具未开启胶囊）退回状态栏高度。
+   */
+  computeHudTop(sys) {
+    const statusH = sys.statusBarHeight || 0;
+    if (typeof wx === 'undefined' || typeof wx.getMenuButtonBoundingClientRect !== 'function') {
+      return statusH;
+    }
+    try {
+      const rect = wx.getMenuButtonBoundingClientRect();
+      if (!rect || !rect.bottom) return statusH;
+      return Math.max(statusH, Math.ceil(rect.bottom + 6));
+    } catch (e) {
+      return statusH;
+    }
+  },
+
+  // -------------------------------------------------------------------------
+  // 定时器（统一管理，避免多个动画步骤互相覆盖句柄）
+  // -------------------------------------------------------------------------
+
+  /** 延时执行；页面卸载时能一并清掉 */
+  later(fn, ms) {
+    const id = setTimeout(() => {
+      this.timers = this.timers.filter((x) => x !== id);
+      if (this.dead) return;
+      fn();
+    }, ms);
+    this.timers.push(id);
+    return id;
+  },
+
+  clearTimers() {
+    (this.timers || []).forEach((id) => clearTimeout(id));
+    this.timers = [];
+    if (this.timer) clearTimeout(this.timer);
+    this.timer = null;
+  },
+
+  /** 轻震反馈：玩家有实质操作时调用 */
+  buzz(kind) {
+    if (!this.vibrateOn) return;
+    try {
+      wx.vibrateShort({ type: kind === 'heavy' ? 'heavy' : 'light' });
+    } catch (e) {
+      this.vibrateOn = false;
+    }
+  },
+
+  // -------------------------------------------------------------------------
+  // 显示层（动画期间覆盖引擎状态）
+  // -------------------------------------------------------------------------
+
+  /** 把显示层对齐到引擎当前状态 */
+  resetDisp() {
+    const vs = this.game.vs;
+    this.disp = {
+      shipPos: [0, 1, 2].map((i) => (vs.ships[i] ? vs.ships[i].pos : 0)),
+      dice: vs.dice ? vs.dice.slice() : [null, null, null],
+      rolling: false,
+      rollTicker: 0,
+      // 牌桌中下部的 3D 骰子特效层：只在掷骰动画期间为 true
+      diceStage: false,
+      hop: [false, false, false],
+      wake: [false, false, false],
+      shake: [false, false, false],
+      bump: [false, false, false],
+      tilt: [false, false, false],
+      newSlots: {},
+      floats: [],
+      ripples: [],
+      banner: null,
+      // 玩家操作的大屏播报（谁做了什么），由时间轴写入
+      announce: null,
+      // 轮到某位玩家时的过场提示
+      turnCue: null,
+      seatFlash: {},
+      cashFlash: false,
+      priceFlash: {},
+      seq: 0
+    };
+  },
+
+  // -------------------------------------------------------------------------
+  // 渲染
+  // -------------------------------------------------------------------------
+
+  /**
+   * 当前应高亮的航道号（-1 表示都不高亮）。
+   *
+   * 放置阶段：我在面板里选了哪条船就高亮哪条，没选时高亮第一条还有空位的船
+   * —— 帮玩家把注意力落到「这艘船还能放人」上。
+   * 领航员阶段：我在面板里选中的那条。
+   */
+  activeLane() {
+    const g = this.game;
+    if (g.phase === E.PHASE.PLACE && this.data.isMyTurn) {
+      const picked = this.data.choicePick.lane;
+      if (picked !== undefined && picked !== null && picked !== '') return Number(picked);
+      const lanes = g.vs.ships;
+      for (let i = 0; i < lanes.length; i++) {
+        if (E.cheapestFreeSlot(R.GOODS[lanes[i].goods].slots, lanes[i].crew) >= 0) return i;
+      }
+      return -1;
+    }
+    if (g.phase === E.PHASE.PILOT && this.data.isMyTurn) {
+      const picked = this.data.choicePick.pilotLane;
+      if (picked !== undefined && picked !== null && picked !== '') return Number(picked);
+    }
+    return -1;
+  },
+
+  render() {
+    if (this.dead) return;
+    const g = this.game;
+    const me = this.me;
+    const turnSeat = E.currentSeat(g);
+    const isMyTurn = turnSeat === me && g.phase !== E.PHASE.PRICE_UP && g.phase !== E.PHASE.GAME_OVER;
+    const placing = isMyTurn && g.phase === E.PHASE.PLACE;
+    const finished = g.phase === E.PHASE.GAME_OVER || g.phase === E.PHASE.PRICE_UP;
+
+    const ctx = {
+      game: g,
+      // ⚠️ 视角按我的座位给：引擎只暴露 me 的股票明细，别人的只有张数与抵押数
+      view: E.viewOf(g, me),
+      disp: this.disp,
+      me,
+      turnSeat,
+      isMyTurn,
+      placing,
+      finished,
+      // 当前高亮的航道：轮到我放置时，选中的那条（金色描边）
+      activeLane: this.activeLane(),
+      showEV: this.data.showEV,
+      // 玩家对战不显示预估收益与到港概率
+      hideEV: !!this.data.online,
+      hideOdds: !!this.data.online,
+      settleHidden: this.playingEvents || this.data.settleHidden,
+      rankingHidden: this.playingEvents || this.data.rankingHidden
+    };
+
+    const patch = {
+      voyage: g.voyage,
+      finished,
+      phaseName: P.PHASE_NAMES[g.phase] || g.phase,
+      phaseGroup: P.PHASE_GROUP[g.phase] || '',
+      turnSeat,
+      turnName: turnSeat >= 0 ? g.players[turnSeat].name : '',
+      isMyTurn,
+      busy: !!this.busy,
+      canSkip: !!this.playingEvents,
+      latest: g.log.length ? g.log[g.log.length - 1].text : '',
+      log: g.log.slice(-40).reverse()
+    };
+
+    Object.assign(patch, V.buildBoard(ctx));
+    const result = patch.ranking && patch.ranking.find(r => r.isMe);
+    patch.myResult = result ? {
+      rank: result.rank, wealth: result.wealth,
+      tied: patch.ranking.some(r => !r.isMe && r.rank === result.rank)
+    } : null;
+    Object.assign(patch, V.buildMine(ctx));
+    Object.assign(patch, P.buildPanel(this.data, ctx));
+    patch.pilotTargets = [];
+    if (!this.busy && isMyTurn && g.phase === E.PHASE.PILOT) {
+      const lane = ctx.activeLane;
+      const ship = g.vs.ships[lane];
+      const draft = this.data.pilotMoves || [];
+      if (ship) {
+        for (const delta of [-2,-1,1,2]) {
+          const moves = this.pilotDraft(lane, delta, patch.pilotMax);
+          const selected = draft.some(m => m.lane === lane && m.delta === delta);
+          if (!selected && !E.validate(g,{type:'PILOT_MOVE',seat:me,moves}).ok) continue;
+          const pos = ship.pos + delta;
+          patch.pilotTargets.push({lane,delta,selected,x:L.laneCenterX(lane),
+            y:pos > 13 ? L.cellY(13,'center') - (pos-13)*3.1 : L.cellY(pos,'center'),
+            label:(delta>0?'+':'')+delta+' · '+(pos>13?'港':pos)});
+        }
+      }
+    }
+
+    // 选项组数量变了 → 牌桌高度变了 → 地图缩放系数要重算，否则 0 格船尾会被裁
+    const groups = (patch.choiceGroups || []).length;
+    if (groups !== this.lastGroups) {
+      this.lastGroups = groups;
+      patch.boardStyle = this.boardStyleFor(groups);
+    }
+
+    if (patch.boardStyle) this.setData(patch, () => this.fitBoard());
+    else this.setData(patch);
+    if (this.data.clockLimit) this.syncClock();
+    if (this.guided && isMyTurn && !this.busy) require('./guide').teach(this,false);
+  },
+
+  openRules() { require('./guide').teach(this,true); },
+
+  onReady() { this.fitBoard(); },
+  onResize() {
+    const sys = wx.getWindowInfo ? wx.getWindowInfo() : getApp().getSystem();
+    const safeBottom = sys.safeArea && sys.screenHeight ? Math.max(0, sys.screenHeight - sys.safeArea.bottom) : this.data.safeBottom;
+    this.setData({ hudTop: this.computeHudTop(sys), safeBottom }, () => this.fitBoard());
+  },
+  fitBoard() {
+    if (this.dead || !this.data.ready || !wx.createSelectorQuery) return;
+    const ticket = this.fitTicket = (this.fitTicket || 0) + 1;
+    wx.createSelectorQuery().in(this).select('.board').boundingClientRect(rect => {
+      if (this.dead || ticket !== this.fitTicket || !rect || !rect.width || rect.height < 20) return;
+      const boardStyle = L.cssVarString(rect.width, rect.height);
+      if (this.data.boardStyle !== boardStyle) this.setData({ boardStyle });
+    }).exec();
+  },
+
+  // -------------------------------------------------------------------------
+  // 流程驱动
+  // -------------------------------------------------------------------------
+
+  pump() {
+    if (this.dead) return;
+    // 联机：状态完全由房间日志决定，本地不驱动流程
+    if (this.data.online) {
+      this.render();
+      if (this.game.phase === E.PHASE.GAME_OVER) this.onGameOver();
+      return;
+    }
+    const g = this.game;
+    this.render();
+    if (g.phase === E.PHASE.GAME_OVER) {
+      this.onGameOver();
+      return;
+    }
+    if (g.phase === E.PHASE.PRICE_UP) {
+      if (this.autoNext) {
+        this.timer = setTimeout(() => this.onNextVoyage(), 900);
+      }
+      return;
+    }
+    const seat = E.currentSeat(g);
+    if (seat !== this.me) {
+      const run = () => this.runAI(seat);
+      this._lastAI = run;
+      this.timer = setTimeout(run, this.aiDelay);
+    }
+  },
+
+  runAI(seat) {
+    if (this.dead) return;
+    const g = this.game;
+    if (E.currentSeat(g) !== seat) {
+      this.pump();
+      return;
+    }
+    const act = AI.decide(g, seat, this.levels[seat], this.rng);
+    if (!act) {
+      this.pump();
+      return;
+    }
+    this.commit(act);
+  },
+
+  /**
+   * 提交动作。
+   *
+   * 人机对战：本地直接应用，再播动画。
+   * 联机：**先写房间日志，再立刻拉取重放** —— 本地不抢先应用，
+   * 否则两个客户端同时提交时会各自算出不同的状态，牌局就分叉了。
+   * 序号由服务端串行分配，所有端按同一顺序重放。
+   */
+  checkpoint(step) {
+    if (!this.practiceLog || this.dead) return;
+    if (step !== undefined) this.practiceLog.steps.push(step);
+    const ok = require('../../utils/resume').save(this.practiceLog,this.game);
+    if (!ok && !this.saveFailed) wx.showToast({title:'存档失败，请检查空间',icon:'none'});
+    this.saveFailed = !ok;
+  },
+  commit(act, delegated = false) {
+    if (this.data.online) return this.commitOnline(act);
+    const manual = this.data.clockLimit && !delegated && E.currentSeat(this.game) === this.me;
+
+    const phaseBefore = this.game.phase;
+    const res = E.apply(this.game, act);
+    if (!res.ok) {
+      wx.showToast({ title: res.reason || '这一步不合法', icon: 'none', duration: 1600 });
+      this.buzz('heavy');
+      this.pump();
+      return false;
+    }
+
+    if (this.practiceLog) this.checkpoint(act);
+    if (manual) {
+      this.misses = 0;
+      if (this.data.autoPlaying) this.setData({autoPlaying:false,clockMode:0});
+    }
+    if (this.data.clockLimit) this.stopClock();
+    // 动作生效后清掉上一阶段的选择，避免选项「带过去」
+    this.setData({
+      cargoPick: [],
+      pilotMoves: [],
+      choicePick: {},
+      starts: this.game.phase === E.PHASE.HM_PLACE_SHIPS ? this.data.starts : [3, 3, 3]
+    });
+
+    if (!this.animOn) this.quickSound(res.events);
+    if (!this.animOn || !res.events || !res.events.length) {
+      this.resetDisp();
+      this.showTurnCue();
+      this.pump();
+      return true;
+    }
+    this.playEvents(res.events, phaseBefore);
+    return true;
+  },
+
+  /**
+   * 联机提交：写房间日志 → 立刻拉取 → 重放。
+   *
+   * ⚠️ 不在本地直接 apply：序号由服务端串行分配，本地抢先应用会让两个
+   * 客户端算出不同状态。提交成功后也只走「拉日志 → 重放」这一条路径，
+   * 与别的客户端完全一致。
+   */
+  commitOnline(act) {
+    // 先本地校验一遍：不合法的动作不必写库
+    const v = E.validate(this.game, act);
+    if (!v.ok) {
+      wx.showToast({ title: v.reason || '这一步不合法', icon: 'none', duration: 1600 });
+      this.buzz('heavy');
+      return false;
+    }
+    if (!this.net) return false;
+
+    if (this.busy || this.data.onlineState !== 'synced') return false;
+    this.busy = true;
+    this.setData({ busy: true });
+    this.net.submit(act.seat, act).then((res) => {
+      if (this.dead) return;
+      if (!res.ok) {
+        this.busy = false;
+        this.setData({ busy: false });
+        wx.showToast({ title: res.reason || '提交失败', icon: 'none', duration: 1800 });
+        this.buzz('heavy');
+        return;
+      }
+      // 清掉上一阶段的选择，避免选项「带过去」
+      this.setData({
+        cargoPick: [],
+        pilotMoves: [],
+        choicePick: {},
+        starts: this.game.phase === E.PHASE.HM_PLACE_SHIPS ? this.data.starts : [3, 3, 3]
+      });
+      // 立刻拉一次，界面不用等下一个轮询周期
+      this.net.refresh().then(() => {
+        if (this.dead || this.playingEvents) return;
+        this.busy = false;
+        this.setData({ busy: false });
+        this.render();
+      });
+    });
+    return true;
+  },
+
+  /**
+   * 联机时推进「不需要本人操作」的席位。
+   *
+   * 两类席位走同一条路径：
+   *   · AI 补位（座位号 ≥ 真人数量）—— 没有对应真人
+   *   · 主动托管的真人座位 —— 操作权已交给 AI，座位本身仍是真人
+   * 任何成员都可以替它们落子；服务端按 seq 串行化，先到先得，
+   * 其余端重放同一条日志。这样房主掉线也不会让牌局卡在 AI 回合上。
+   */
+  driveOnlineAI() {
+    if (this.dead || !this.data.online || !this.net) return;
+    const g = this.game;
+    if (g.phase === E.PHASE.GAME_OVER || g.phase === E.PHASE.PRICE_UP) return;
+    const seat = E.currentSeat(g);
+    if (seat < 0) return;
+    const isBot = seat >= this.humanCount;
+    const isAuto = !isBot && !!(this.autoSeats && this.autoSeats[seat]);
+    // 真人且未托管：等他自己操作
+    if (!isBot && !isAuto) return;
+    const act = AI.decide(g, seat, this.levels[seat], this.rng);
+    if (!act) return;
+    const version = this.replayed;
+    // 只提交当前版本的决策
+    this.later(() => {
+      if (this.dead || this.replayed !== version || E.currentSeat(this.game) !== seat) return;
+      this.net.submit(seat, act).then(async () => {
+        await this.net.refresh();
+        if (!this.dead && this.replayed === version) this.later(() => { if (this.replayed === version) this.driveOnlineAI(); }, 4000);
+      });
+    }, this.aiDelay);
+  },
+
+  // -------------------------------------------------------------------------
+  // 动画播放
+  // -------------------------------------------------------------------------
+
+  /** 在牌桌某处冒一条飘字（供手动调用，动画时间轴内部直接改 disp） */
+  pushFloat(x, y, text, cls) {
+    const d = this.disp;
+    d.seq += 1;
+    const id = d.seq;
+    d.floats = d.floats.concat([{ id, x, y, text, cls: cls || 'gain' }]);
+    this.render();
+    this.later(() => {
+      d.floats = d.floats.filter((f) => f.id !== id);
+      this.render();
+    }, TL.T.float);
+  },
+
+  /**
+   * 轮到某位玩家时的过场提示。
+   *
+   * 只在「回合归属真的换了」或「阶段换了」时打，同一个人连续做几件事
+   * （港务长买股 → 装货 → 摆船）不会连放三遍。
+   *
+   * @returns {boolean} 是否真的放了过场
+   */
+  showTurnCue() {
+    const g = this.game;
+    if (!g || this.dead) return false;
+    const seat = E.currentSeat(g);
+    if (seat < 0 || g.phase === E.PHASE.PRICE_UP || g.phase === E.PHASE.GAME_OVER) {
+      this.turnKey = null;
+      return false;
+    }
+    const key = `${g.voyage}:${g.phase}:${seat}`;
+    if (this.turnKey === key) return false;
+    this.turnKey = key;
+
+    const mine = seat === this.me;
+    const d = this.disp;
+    d.seq += 1;
+    d.turnCue = {
+      key: d.seq,
+      who: g.players[seat].name,
+      what: P.PHASE_NAMES[g.phase] || '',
+      mine
+    };
+    this.render();
+    const key2 = d.seq;
+    this.later(() => {
+      if (this.dead) return;
+      if (d.turnCue && d.turnCue.key === key2) {
+        d.turnCue = null;
+        this.render();
+      }
+    }, 1100 / (this.playRate || 1));
+    if (mine) this.buzz('heavy');
+    return true;
+  },
+
+  /**
+   * 把引擎事件排成时间轴播放。播放期间 this.busy = true，锁住输入。
+   * 播完后把显示层对齐引擎状态，再交给 pump() 继续。
+   */
+  quickSound(events) {
+    if (!this.audio) return;
+    const cues = require('../../utils/port-audio').cues;
+    const event = (events || []).find(e => cues[e.type]);
+    if (event) this.audio.cue(event.type);
+  },
+
+  playEvents(events, phaseBefore) {
+    const d = this.disp;
+    const plan = TL.buildTimeline({
+      cues: require('../../utils/port-audio').cues,
+      cue: type => { if (this.audio) this.audio.cue(type); },
+      events,
+      disp: d,
+      me: this.me,
+      game: this.game,
+      phaseBefore: phaseBefore === undefined ? this.game.phase : phaseBefore,
+      phaseAfter: this.game.phase,
+      voyage: this.game.voyage
+    });
+
+    this.playingEvents = true;
+    this.busy = true;
+    this.render();
+
+    const handles = [];
+    const finish = () => {
+      if (this.finishAnimation !== finish) return;
+      this.finishAnimation = null;
+      handles.forEach(id => clearTimeout(id));
+      this.timers = this.timers.filter(id => !handles.includes(id));
+      this.playingEvents = false;
+      this.busy = false;
+      this.resetDisp();
+      if (this.data.online) return this.applyRemote([]);
+      this.showTurnCue();
+      this.pump();
+    };
+    this.finishAnimation = finish;
+    plan.steps.forEach((s) => {
+      handles.push(this.later(() => {
+        if (this.finishAnimation !== finish) return;
+        s.fn();
+        // 每步播完清掉资产闪烁，避免长时间发亮
+        plan.clearSeats();
+        this.render();
+      }, s.t / (this.playRate || 1)));
+    });
+    handles.push(this.later(finish, plan.total / (this.playRate || 1)));
+  },
+
+  skipAnimation() {
+    if (this.finishAnimation && !this.dead) this.finishAnimation();
+  },
+
+  // -------------------------------------------------------------------------
+  // 玩家操作：选项 / 主次按钮 / 牌桌点位
+  // -------------------------------------------------------------------------
+
+  onChoice(e) {
+    if (this.busy) return;
+    const ds = e.currentTarget.dataset;
+    const k = ds.k;
+    const v = ds.v;
+    const pick = Object.assign({}, this.data.choicePick);
+
+    if (k === 'cargo') {
+      // 装货是多选，最多 3 种
+      let list = (this.data.cargoPick || []).slice();
+      const i = list.indexOf(v);
+      if (i >= 0) list.splice(i, 1);
+      else if (list.length < 3) list.push(v);
+      else {
+        wx.showToast({ title: '最多选 3 种，先取消一种', icon: 'none' });
+        this.buzz('heavy');
+        return;
+      }
+      this.setData({ cargoPick: list });
+      this.render();
+      return;
+    }
+
+    if (k === 'delta') {
+      // 摆船：改当前选中的那条航线
+      const lane = P.picked(this.data, 'lane', 0);
+      const starts = (this.data.starts || [3, 3, 3]).slice();
+      const next = starts[lane] + parseInt(v, 10);
+      if (next < R.SHIP.startMin || next > R.SHIP.startMax) {
+        wx.showToast({ title: `起点只能在 ${R.SHIP.startMin}–${R.SHIP.startMax}`, icon: 'none' });
+        this.buzz('heavy');
+        return;
+      }
+      starts[lane] = next;
+      this.setData({ starts, startsSum: starts.reduce((a, b) => a + b, 0) });
+      this.render();
+      return;
+    }
+
+    if (k === 'pilotDelta') {
+      // 领航员：给当前选中的航线加位移
+      const laneStr = pick.pilotLane;
+      if (laneStr === undefined) {
+        wx.showToast({ title: '先选一艘船', icon: 'none' });
+        this.buzz('heavy');
+        return;
+      }
+      const lane = parseInt(laneStr, 10);
+      const dv = parseInt(v, 10);
+      const max = this.data.pilotMax || 1;
+      if (!this.data.isMyTurn || this.game.phase !== E.PHASE.PILOT) return;
+      const moves = this.pilotDraft(lane,dv,max);
+      const legal = moves.length ? E.validate(this.game,{type:'PILOT_MOVE',seat:this.me,moves}) : {ok:true};
+      if (!legal.ok) {
+        wx.showToast({ title: legal.reason, icon: 'none' });
+        this.buzz('heavy');
+        return;
+      }
+      this.setData({ pilotMoves: moves });
+      this.render();
+      return;
+    }
+
+    pick[k] = v;
+    this.setData({ choicePick: pick });
+    this.render();
+  },
+
+  onPrimary() {
+    if (this.busy) return;
+    const a = this.data.primary.action;
+    if (!a || this.data.primary.disabled) {
+      this.buzz('heavy');
+      return;
+    }
+    this.buzz('light');
+    this.runAction(a);
+  },
+
+  onSecondary() {
+    if (this.busy) return;
+    const s = this.data.secondary;
+    if (!s || !s.action) return;
+    this.buzz('light');
+    this.runAction(s.action);
+  },
+
+  /** 资产区的「摇骰子」按钮：只在轮到玩家掷骰时生效，否则提示 */
+  onRollTap() {
+    if (this.busy) return;
+    if (this.data.primary.action !== 'roll' || this.data.primary.disabled) {
+      wx.showToast({ title: '还没轮到掷骰', icon: 'none', duration: 1200 });
+      return;
+    }
+    this.buzz('light');
+    this.runAction('roll');
+  },
+
+  runAction(a) {
+    const g = this.game;
+    const vs = g.vs;
+    switch (a) {
+      case 'bid': {
+        const amount = vs.auction.currentBid + P.picked(this.data, 'bid', 1);
+        return this.commit({ type: 'BID', seat: this.me, amount });
+      }
+      case 'passAuction':
+        return this.commit({ type: 'PASS_AUCTION', seat: this.me });
+      case 'buyShare':
+        return this.commit({ type: 'BUY_SHARE', seat: this.me, goods: String(P.picked(this.data, 'share', '')) });
+      case 'skipShare':
+        return this.commit({ type: 'SKIP_SHARE', seat: this.me });
+      case 'confirmCargo':
+        return this.commit({ type: 'LOAD_CARGO', seat: this.me, goods: (this.data.cargoPick || []).slice() });
+      case 'confirmStarts':
+        return this.commit({ type: 'PLACE_SHIPS', seat: this.me, starts: (this.data.starts || [3, 3, 3]).slice() });
+      case 'passPlace':
+        return this.commit({ type: 'PASS_PLACE', seat: this.me });
+      case 'roll':
+        return this.commit({ type: 'ROLL', seat: this.me });
+      case 'arriveOrder': {
+        const raw = this.data.choicePick.order;
+        const order = (raw === undefined ? '' : String(raw)).split(',').map((x) => parseInt(x, 10));
+        return this.commit({ type: 'ARRIVE_ORDER', seat: this.me, order });
+      }
+      case 'pirateBoard': {
+        // 船满时走官方变体：面板会给出 boardEject（航线 + 要挤掉的舱位）
+        const eject = this.data.boardEject;
+        if (eject && eject.victimSlot !== undefined && eject.victimSlot !== null) {
+          return this.commit({
+            type: 'PIRATE_BOARD',
+            seat: this.me,
+            lane: eject.lane,
+            victimSlot: eject.victimSlot
+          });
+        }
+        return this.commit({ type: 'PIRATE_BOARD', seat: this.me, lane: P.picked(this.data, 'board', 0) });
+      }
+      case 'pirateSkip':
+        return this.commit({ type: 'PIRATE_SKIP', seat: this.me });
+      case 'plunderDecide':
+        return this.commit({
+          type: 'PIRATE_DECIDE',
+          seat: this.me,
+          toHarbor: String(P.picked(this.data, 'dest', 'harbor')) === 'harbor'
+        });
+      case 'pilotConfirm':
+        return this.commit({ type: 'PILOT_MOVE', seat: this.me, moves: (this.data.pilotMoves || []).slice() });
+      case 'pilotSkip':
+        return this.commit({ type: 'PILOT_SKIP', seat: this.me });
+      case 'nextVoyage':
+        return this.onNextVoyage();
+      case 'backLobby':
+        return this.onBackLobby();
+      default:
+        return undefined;
+    }
+  },
+
+  pilotDraft(lane, delta, max) {
+    const moves = this.data.pilotMoves.slice();
+    const i = moves.findIndex(m => m.lane === lane);
+    if (i >= 0 && moves[i].delta === delta) moves.splice(i,1);
+    else if (i >= 0) moves[i] = {lane,delta};
+    else if (max === 1) return [{lane,delta}];
+    else moves.push({lane,delta});
+    return moves;
+  },
+
+  onPilotTarget(e) {
+    const {lane,v} = e.currentTarget.dataset;
+    if (this.busy || !this.data.isMyTurn || this.game.phase !== E.PHASE.PILOT || this.activeLane() !== Number(lane)) return;
+    if (this.data.pilotTargets.some(t => t.lane === Number(lane) && t.delta === Number(v))) {
+      this.onChoice({currentTarget:{dataset:{k:'pilotDelta',v}}});
+    }
+  },
+
+  onSpotTap(e) {
+    if (this.busy) return;
+    if (this.data.isMyTurn && this.game.phase === E.PHASE.PILOT) {
+      const target = e.currentTarget.dataset;
+      if (target.kind !== 'cargo') return;
+      const lane = this.data.lanes.find(l => l.atSea && l.goods === target.goods);
+      if (lane) this.onChoice({currentTarget:{dataset:{k:'pilotLane',v:String(lane.lane)}}});
+      return;
+    }
+    if (!this.data.isMyTurn || this.game.phase !== E.PHASE.PLACE) return;
+    const ds = e.currentTarget.dataset;
+    let spot;
+    if (ds.kind === 'cargo') spot = { kind: 'cargo', goods: ds.goods };
+    else if (ds.kind === 'insurance') spot = { kind: 'insurance' };
+    else spot = { kind: ds.kind, key: ds.key };
+
+    // 点到不能放的位置时给出明确反馈，而不是静默无反应
+    const v = E.validate(this.game, { type: 'PLACE', seat: this.me, spot });
+    if (!v.ok) {
+      wx.showToast({ title: v.reason || '这里不能放', icon: 'none', duration: 1500 });
+      this.buzz('heavy');
+      return;
+    }
+    this.buzz('light');
+    this.commit({ type: 'PLACE', seat: this.me, spot });
+  },
+
+  onNextVoyage() {
+    if (this.playingEvents) return;
+    if (this.game.phase !== E.PHASE.PRICE_UP) return;
+    // 联机：写一条 NEXT_VOYAGE 日志，由各端重放；本地不抢先推进
+    if (this.data.online) {
+      if (!this.net) return;
+      this.net.submit(this.me, { type: 'NEXT_VOYAGE' }).then((res) => {
+        if (this.dead) return;
+        if (!res.ok) {
+          wx.showToast({ title: res.reason || '提交失败', icon: 'none', duration: 1800 });
+          return;
+        }
+        this.net.refresh();
+      });
+      return;
+    }
+    E.nextVoyage(this.game);
+    if (this.practiceLog) this.checkpoint(null);
+    this.setData({
+      starts: [3, 3, 3],
+      startsSum: 9,
+      cargoPick: [],
+      pilotMoves: [],
+      choicePick: {},
+      settleHidden: false
+    });
+    this.resetDisp();
+    this.pump();
+  },
+
+  // -------------------------------------------------------------------------
+  // 借款 / 赎回
+  // -------------------------------------------------------------------------
+
+  onToggleLoan() {
+    this.setData({ showLoan: !this.data.showLoan });
+  },
+
+  noop() {},
+
+  onMortgage(e) {
+    const index = parseInt(e.currentTarget.dataset.index, 10);
+    if (this.commit({ type: 'MORTGAGE', seat: this.me, shareIndex: index })) {
+      wx.showToast({ title: `借入 ${R.LOAN.borrow} 比索`, icon: 'none' });
+      this.buzz('light');
+    }
+  },
+
+  onRedeem(e) {
+    const index = parseInt(e.currentTarget.dataset.index, 10);
+    if (this.commit({ type: 'REDEEM', seat: this.me, shareIndex: index })) {
+      wx.showToast({ title: `赎回花费 ${R.LOAN.redeem} 比索`, icon: 'none' });
+      this.buzz('light');
+    }
+  },
+
+  // -------------------------------------------------------------------------
+  // 其它
+  // -------------------------------------------------------------------------
+
+  onToggleLog() {
+    this.setData({ showLog: !this.data.showLog });
+  },
+
+  onHideSettle() {
+    this.setData({ settleHidden: true });
+    this.render();
+  },
+
+  onHideRanking() {
+    this.setData({ rankingHidden: true });
+    this.render();
+  },
+
+  onPortraitError() {
+    if (!this.dead) this.setData({ captainAvatar: '' });
+  },
+
+  onToggleEV() {
+    if (this.data.online) return;
+    this.setData({ showEV: !this.data.showEV });
+    this.render();
+  },
+
+  onExit() {
+    const confirmExit = store.getSettings().confirmExit;
+    const go = () => {
+      this.dead = true;
+      this.clearTimers();
+      if (this.net) this.net.stop();
+      const pages = getCurrentPages();
+      if (pages.length > 1) wx.navigateBack();
+      else wx.switchTab({ url: '/pages/lobby/lobby' });
+    };
+    if (!confirmExit) {
+      go();
+      return;
+    }
+    wx.showModal({
+      title: '退出对局',
+      content: this.data.online ? `退出后可用房间号 ${this.data.roomCode} 重新加入。轮到你时其他人需要等待。` : (this.saveFailed ? '最新进度保存失败，仍要退出吗？' : this.game.phase===E.PHASE.GAME_OVER ? '对局已结束，返回大厅？' : '进度已保存在本机，可从人机对战继续。确定退出吗？'),
+      confirmText: '退出',
+      cancelText: '继续玩',
+      success: (res) => {
+        if (res.confirm) go();
+      }
+    });
+  },
+
+  onGameOver() {
+    if (this.recorded) return;
+    this.recorded = true;
+    this.setData({ rankingHidden: false });
+    const rk = E.rankPlayers(this.game);
+    const mine = rk.find((r) => r.seat === this.me) || rk[0];
+    const rank = mine.rank;
+    const matchKey=this.data.online ? `room:${this.roomId}:${this.me}` : '';
+    if (matchKey) {
+      try {
+        const key='recentRoom:'+wx.getStorageSync('roomWeChatUid');
+        if (wx.getStorageSync(key)===this.data.roomCode) wx.removeStorageSync(key);
+      } catch (_) {}
+      if (store.getHistory().some(row=>row.id===matchKey)) return;
+    }
+    const profile = store.getProfile();
+    const stats = Object.assign({}, profile.stats, {
+      games: (profile.stats.games || 0) + 1,
+      wins: (profile.stats.wins || 0) + (rank === 1 ? 1 : 0),
+      bestWealth: Math.max(profile.stats.bestWealth || 0, mine.wealth),
+      totalWealth: (profile.stats.totalWealth || 0) + mine.wealth
+    });
+    store.saveProfile({ stats });
+
+    store.addHistory({
+      id: matchKey || 'g' + Date.now(),
+      mode: this.data.online ? 'online' : 'practice',
+      netShares: mine.wealth - mine.cash,
+      at: Date.now(),
+      playerCount: this.playerCount,
+      level: this.levels[0],
+      voyages: this.game.voyage,
+      rank,
+      wealth: mine.wealth,
+      cash: mine.cash,
+      shares: mine.shares.length,
+      ranking: rk.map((r) => ({ name: r.name, wealth: r.wealth, seat: r.seat }))
+    }, this.data.online ? null : this.practiceLog);
+
+    // 金币账本：只有联机对局计入，按「终局财富 − 起始资金」结算盈亏。
+    // 人机练习不计账，避免刷分；上面已用 matchKey 做过重复结算保护，
+    // 重连回同一局不会重复加钱。
+    if (this.data.online) {
+      const start = (R.START && R.START.cash) || 30;
+      const delta = mine.wealth - start;
+      store.addCoins(delta);
+      const coins = store.getCoins();
+      this.setData({
+        coinDelta: delta,
+        coinTotal: coins,
+        coinHint: delta >= 0 ? `本局 +${delta} 金币` : `本局 ${delta} 金币`
+      });
+      // 账本同步到云端：换设备 / 清缓存后按账号恢复，不会归零
+      try { require('../../utils/profile').pushProfile(store.getProfile()); } catch (e) { /* 静默 */ }
+    }
+  },
+
+  async rematch() {
+    if (this.rematching || this.game.phase !== E.PHASE.GAME_OVER) return;
+    this.rematching = true;
+    try {
+      let url = `/pages/game/game?n=${this.playerCount}&level=${this.levels[0]}&cfg=${encodeURIComponent(JSON.stringify(this.game.config || {}))}`;
+      if (this.data.online) {
+        const {data,error} = await require('../../utils/cloud').cloud.database.rpc('room_rematch',{p_old:this.roomId});
+        if (error || !data) throw error || new Error('未获取房间号');
+        url = '/pages/room/room?code='+encodeURIComponent(data)+'&resume=1';
+      }
+      if (!this.dead) wx.redirectTo({url,fail:()=>{this.rematching=false;wx.showToast({title:'跳转失败，请重试',icon:'none'});}});
+    } catch(e) { this.rematching=false; wx.showToast({title:e.message || '暂时无法再开一局',icon:'none'}); }
+  },
+
+  showPlayer(e) {
+    const s=this.data.seats[e.currentTarget.dataset.index];
+    if (!s) return;
+    const kind=s.isMe?'我':(!this.data.online || s.seat>=this.humanCount)?'AI':'好友';
+    wx.showModal({title:s.name+' · '+kind,showCancel:false,content:`${s.seat+1} 号座位${s.isTurn?' · 正在行动':''}\n现金 ${s.cash} ₱ · 可用帮众 ${s.accomplices}\n持股 ${s.shareCount} 张 · 已抵押 ${s.mortgagedCount} 张`});
+  },
+
+  onBackLobby() {
+    this.dead = true;
+    this.clearTimers();
+    if (this.net) this.net.stop();
+    wx.switchTab({ url: '/pages/lobby/lobby' });
+  },
+
+  onShareAppMessage() {
+    const rk = this.data.ranking;
+    if (rk) {
+      const me = rk.find((r) => r.isMe);
+      return {
+        title: `我在《马尼拉》${this.playerCount} 人局拿到第 ${me ? me.rank : '?'} 名，财富 ${me ? me.wealth : 0}`,
+        path: '/pages/lobby/lobby'
+      };
+    }
+    return { title: '马尼拉 · 桌游对局', path: '/pages/lobby/lobby' };
+  }
+});

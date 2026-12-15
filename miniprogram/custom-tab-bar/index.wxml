@@ -1,0 +1,25 @@
+<!-- 自定义底部导航：6 格等宽 grid，深棕木质底座
+     选中态：顶部 3px 亮金发光条 + 向下淡出的暖金渐变底（不用矩形细线框） -->
+<view class="tab-bar">
+  <view class="tab-bar__bg"></view>
+
+  <view class="tab-bar__list">
+    <view
+      wx:for="{{tabs}}"
+      wx:key="key"
+      class="tab-item {{selected === item.index ? 'is-active' : ''}}"
+      data-index="{{item.index}}"
+      bindtap="onTabTap"
+      hover-class="tab-item--hover"
+      hover-stay-time="80"
+    >
+      <!-- 选中态：顶部发光条 + 向下淡出的渐变底 -->
+      <view wx:if="{{selected === item.index}}" class="tab-item__glow">
+        <view class="tab-item__bar"></view>
+      </view>
+      <image class="tab-item__icon" src="{{item.icon}}" mode="aspectFit" lazy-load="{{false}}" />
+      <text class="tab-item__label">{{item.label}}</text>
+      <text class="tab-item__en">{{item.en}}</text>
+    </view>
+  </view>
+</view>

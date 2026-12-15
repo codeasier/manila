@@ -1,0 +1,226 @@
+/* 设置页 */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.018) 0,
+      rgba(255, 255, 255, 0.018) 2rpx,
+      rgba(0, 0, 0, 0.03) 2rpx,
+      rgba(0, 0, 0, 0.03) 10rpx
+    ),
+    linear-gradient(180deg, var(--port-mid) 0%, var(--port-base) 42%, var(--port-deep) 100%);
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  padding: 24rpx 20rpx 40rpx;
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.018) 0,
+      rgba(255, 255, 255, 0.018) 2rpx,
+      rgba(0, 0, 0, 0.03) 2rpx,
+      rgba(0, 0, 0, 0.03) 10rpx
+    ),
+    linear-gradient(180deg, var(--port-base) 0%, var(--port-deep) 100%);
+  border-top: 2rpx solid rgba(212, 175, 55, 0.35);
+}
+
+.section {
+  margin-bottom: 34rpx;
+}
+
+.section__title {
+  display: block;
+  margin-bottom: 16rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #fff3c4;
+  text-shadow: 0 2rpx 0 #8f5a12;
+}
+
+.note {
+  display: block;
+  margin-top: 12rpx;
+  font-size: 22rpx;
+  line-height: 1.55;
+  color: #b8925a;
+}
+
+/* ============ 玩家资料 ============ */
+.profile {
+  display: flex;
+  align-items: center;
+  padding: 22rpx 24rpx;
+  border-radius: 18rpx;
+  background: rgba(0, 0, 0, 0.26);
+  border: 2rpx solid rgba(232, 200, 138, 0.25);
+}
+
+/* button 需重置默认样式才能做成纯头像按钮 */
+.profile__avatar-btn {
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: 0;
+  background: transparent;
+  border: none;
+  line-height: 1;
+}
+
+.profile__avatar-btn::after {
+  border: none;
+}
+
+.profile__avatar {
+  width: 104rpx;
+  height: 104rpx;
+  border-radius: 50%;
+  border: 2rpx solid rgba(255, 233, 168, 0.6);
+  box-shadow: 0 4rpx 10rpx rgba(0, 0, 0, 0.4);
+}
+
+.profile__avatar-tip {
+  margin-top: 8rpx;
+  font-size: 20rpx;
+  color: #b8925a;
+}
+
+.profile__main {
+  flex: 1;
+  min-width: 0;
+  margin-left: 22rpx;
+}
+
+.profile__name-row {
+  display: flex;
+  align-items: center;
+  padding: 6rpx 0;
+}
+
+.profile__name-row--hover {
+  opacity: 0.8;
+}
+
+.profile__name {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: #fff3c4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.profile__edit {
+  flex-shrink: 0;
+  margin-left: 14rpx;
+  padding: 4rpx 16rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  color: #f7b334;
+  border: 2rpx solid rgba(247, 179, 52, 0.45);
+}
+
+.profile__meta {
+  display: flex;
+  align-items: center;
+  margin-top: 12rpx;
+}
+
+.lv-chip {
+  display: flex;
+  align-items: center;
+  height: 32rpx;
+  padding: 0 12rpx;
+  border-radius: 6rpx;
+  background: linear-gradient(180deg, #e9b55c 0%, #b87d2c 100%);
+  border: 2rpx solid #f7d58e;
+}
+
+.lv-chip__text {
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #3a2208;
+}
+
+.profile__title {
+  margin-left: 12rpx;
+  font-size: 22rpx;
+  color: #d9b98a;
+}
+
+.profile__sync {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 20rpx;
+  color: #8fb3a8;
+}
+
+/* ============ 列表 ============ */
+.list {
+  border-radius: 16rpx;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.24);
+  border: 2rpx solid rgba(232, 200, 138, 0.25);
+}
+
+.item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  min-height: 96rpx;
+  padding: 0 22rpx;
+  border-bottom: 2rpx solid rgba(232, 200, 138, 0.12);
+}
+
+.item:last-child {
+  border-bottom: none;
+}
+
+.item--tap {
+  min-height: 88rpx;
+}
+
+.item--hover {
+  background: rgba(247, 179, 52, 0.1);
+}
+
+.item__main {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  padding: 12rpx 0;
+}
+
+.item__label {
+  font-size: 27rpx;
+  color: #f5e3c0;
+}
+
+.item__label--danger {
+  color: #e58a7a;
+}
+
+.item__desc {
+  margin-top: 4rpx;
+  font-size: 22rpx;
+  color: #b8925a;
+}
+
+.item__value {
+  font-size: 24rpx;
+  color: #b8925a;
+}
+
+.item__switch {
+  flex-shrink: 0;
+  transform: scale(0.86);
+}

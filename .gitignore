@@ -1,0 +1,8 @@
+node_modules/
+.DS_Store
+.workbuddy/
+*.genie
+*.pem
+*.key
+.env*
+project.private.config.json

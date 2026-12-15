@@ -1,0 +1,198 @@
+/* 马尼拉 · 全局样式
+   颜色全部取自素材像素采样，与美术稿保持一致 */
+
+page {
+  /* 木纹与底色（采样自素材） */
+  --wood-deep: #2e1c10;
+  --wood-dark: #3a2416;
+  --wood-base: #482e1d;
+  --wood-mid: #523420;
+  --wood-light: #6f4628;
+  --wood-hi: #a56e27;
+
+  /* 文字 */
+  --text-cream: #fff3c4;
+  --text-gold: #e8c88a;
+  --text-gold-dim: #b8925a;
+  --text-dark: #281203;
+  --text-on-wood: #f5e3c0;
+
+  /* 金色强调 */
+  --gold-bright: #fee181;
+  --gold-main: #f7b334;
+  --gold-deep: #c3852b;
+
+  /* 语义色 */
+  --status-ok: #6fbf73;
+  --status-warn: #f7b334;
+  --status-danger: #e5484d;
+
+  /* 尺寸 */
+  --radius-sm: 8rpx;
+  --radius-md: 16rpx;
+  --radius-lg: 24rpx;
+  --radius-pill: 999rpx;
+
+  --gap-xs: 8rpx;
+  --gap-sm: 16rpx;
+  --gap-md: 24rpx;
+  --gap-lg: 32rpx;
+
+  background-color: var(--wood-dark);
+  color: var(--text-on-wood);
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  font-size: 28rpx;
+  line-height: 1.5;
+  box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
+}
+
+view,
+text,
+image,
+scroll-view,
+button,
+input {
+  box-sizing: border-box;
+}
+
+/* 注意：这里不要加 will-change: transform。
+   小程序 WebView 下它会把 <image> 提升为独立合成层，部分机型/渲染模式下整个图层会丢失，
+   表现为所有 <image> 空白而 CSS background-image 正常（曾在大厅页实际出现过）。 */
+image {
+  display: block;
+}
+
+/* 通用文字 */
+.title-lg {
+  font-size: 40rpx;
+  font-weight: 600;
+  color: var(--text-cream);
+}
+
+.title-md {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: var(--text-cream);
+}
+
+.title-sm {
+  font-size: 28rpx;
+  font-weight: 500;
+  color: var(--text-gold);
+}
+
+.text-muted {
+  font-size: 24rpx;
+  color: var(--text-gold-dim);
+}
+
+/* 金色描边文字（仿美术稿的立体金字） */
+.text-gold-stroke {
+  color: var(--text-cream);
+  font-weight: 600;
+  text-shadow:
+    0 2rpx 0 var(--gold-deep),
+    0 -1rpx 0 rgba(0, 0, 0, 0.35),
+    2rpx 2rpx 4rpx rgba(0, 0, 0, 0.45);
+}
+
+/* 木纹面板（子页面通用容器） */
+.wood-card {
+  position: relative;
+  border-radius: var(--radius-lg);
+  background-color: var(--wood-base);
+  background-image: url('/assets/common/bg_wood.jpg');
+  background-size: 100% 100%;
+  border: 2rpx solid rgba(247, 179, 52, 0.28);
+  box-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+/* 金色按钮 */
+.btn-gold {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 88rpx;
+  padding: 0 40rpx;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(180deg, #ffd66b 0%, #f7b334 52%, #d98e1f 100%);
+  color: #3a2208;
+  font-size: 30rpx;
+  font-weight: 600;
+  border: 2rpx solid #ffe9a8;
+  box-shadow:
+    0 6rpx 0 #8f5a12,
+    0 10rpx 20rpx rgba(0, 0, 0, 0.4);
+}
+
+.btn-gold:active {
+  transform: translateY(4rpx);
+  box-shadow:
+    0 2rpx 0 #8f5a12,
+    0 4rpx 10rpx rgba(0, 0, 0, 0.4);
+}
+
+/* 次级按钮 */
+.btn-ghost {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 80rpx;
+  padding: 0 32rpx;
+  border-radius: var(--radius-pill);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--text-gold);
+  font-size: 28rpx;
+  border: 2rpx solid rgba(232, 200, 138, 0.45);
+}
+
+/* 通用列表行 */
+.row {
+  display: flex;
+  align-items: center;
+}
+
+.row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* 分割线 */
+.divider {
+  height: 2rpx;
+  background: linear-gradient(
+    90deg,
+    rgba(232, 200, 138, 0) 0%,
+    rgba(232, 200, 138, 0.3) 20%,
+    rgba(232, 200, 138, 0.3) 80%,
+    rgba(232, 200, 138, 0) 100%
+  );
+}
+
+/* ============ 布局常量（CSS 变量统一管理）============
+   改导航栏高度只需改这里一处，页面与 tabBar 组件都从这里取。 */
+page {
+  /* 底部导航栏内容区高度（不含安全区）。
+     ⚠️ 改 custom-tab-bar/index.wxss 的 .tab-bar__list 高度时必须同步改这里，
+     否则各页面底部会多留一截空白（曾因此多出 11px）。
+     当前：列表 112rpx + 底部 padding 10rpx = 122rpx。 */
+  --nav-h: 122rpx;
+  /* 安全区由系统注入，env() 在小程序里可用 */
+  --safe-b: env(safe-area-inset-bottom, 0px);
+}
+
+/* 页面容器：给底部 tabBar 预留空间 */
+.page-body {
+  min-height: 100vh;
+  padding-bottom: calc(var(--nav-h) + var(--safe-b));
+}
+
+/* 隐藏滚动条 */
+::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}

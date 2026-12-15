@@ -1,0 +1,102 @@
+<view class="page">
+  <nav-bar title="战绩" subtitle="对局记录与统计" />
+
+  <scroll-view class="body" scroll-y enable-flex>
+    <!-- 统计概览 -->
+    <view class="stats">
+      <view class="stat">
+        <text class="stat__num">{{stats.games || 0}}</text>
+        <text class="stat__label">总场次</text>
+      </view>
+      <view class="stat">
+        <text class="stat__num">{{stats.wins || 0}}</text>
+        <text class="stat__label">胜场</text>
+      </view>
+      <view class="stat">
+        <text class="stat__num">{{winRate}}</text>
+        <text class="stat__label">胜率</text>
+      </view>
+      <view class="stat">
+        <text class="stat__num stat__num--gold">{{bestWealth}}</text>
+        <text class="stat__label">最高财富</text>
+      </view>
+    </view>
+
+    <view class="awards"><text>累计成就</text><text wx:for="{{awards}}" wx:key="*this" class="award">{{item}}</text><text wx:if="{{!awards.length}}">完成首局解锁</text></view>
+    <view class="filters"><view wx:for="{{modes}}" wx:key="key" class="filter {{mode===item.key?'chosen':''}}" data-key="{{item.key}}" bindtap="changeMode">{{item.label}}</view></view>
+    <view class="scope">本机最近 50 局内 · {{records.length}} 场 · {{recentWins}} 胜 · 胜率 {{recentRate}}</view>
+    <view wx:if="{{hasRecords}}" class="list">
+      <view class="list__head">
+        <text class="list__title">最近对局</text>
+        <text wx:if="{{mode==='all'}}" class="list__clear" bindtap="onClear">清空记录</text>
+      </view>
+      <block wx:for="{{records}}" wx:key="id">
+      <view class="record" bindtap="toggleReport" data-id="{{item.id}}">
+        <view class="record__place {{item.isWin ? 'is-win' : ''}}">
+          <text class="record__place-num">{{item.place}}</text>
+        </view>
+        <view class="record__main">
+          <text class="record__mode">{{item.players}} 人局 · {{item.modeText}} · {{item.voyages}} 航程</text>
+          <text class="record__time">{{item.timeText}} · 冠军 {{item.champion}}</text>
+        </view>
+        <view class="record__wealth">
+          <text class="record__wealth-num">{{item.wealth}}</text>
+          <text class="record__wealth-unit">{{expanded===item.id?'收起':'战报 ›'}}</text>
+        </view>
+      </view>
+      <view class="report" wx:if="{{expanded===item.id}}">
+        <view>现金 {{item.cash}} ₱ · 持股 {{item.shares}} 张 · 股票净值 {{item.net}} ₱</view>
+        <view wx:if="{{item.replay}}" class="result" data-id="{{item.id}}" bindtap="openReview">{{reviewId===item.id?'收起复盘':'按航程复盘 ›'}}</view>
+        <block wx:if="{{reviewId===item.id}}">
+          <view class="replay-board" wx:if="{{frame}}">
+            <picker range="{{parts}}" value="{{part-1}}" bindchange="jumpReplay"><view class="replay-bar"><text>第 {{part}} 航程 ▾</text><text>只读回放 · {{cursor}} / {{last}}</text></view></picker>
+            <view class="replay-lane" wx:for="{{frame.lanes}}" wx:key="id" wx:for-item="lane">
+              <text>{{lane.name}}</text><view class="replay-sea"><view class="replay-boat" style="left:{{lane.pct}}%">{{lane.id}}</view></view><text>{{lane.label}}</text>
+            </view>
+            <view>船员（座号）<text wx:for="{{frame.lanes}}" wx:key="id" wx:for-item="boat">  {{boat.id}}船:{{boat.crew||'–'}}</text></view>
+            <text>{{frame.slots}}</text><view>现金 · {{frame.cash}}</view>
+            <scroll-view scroll-y class="replay-note" scroll-top="{{cursor%2}}">{{frame.note}}</scroll-view>
+            <slider min="0" max="{{last}}" value="{{cursor}}" bindchange="stepReplay" activeColor="#ffda8c" block-size="16"/>
+            <view class="replay-bar"><text data-delta="-1" bindtap="stepReplay">上一步</text><text bindtap="playReplay">{{playing?'暂停':cursor===last?'重播':'播放'}}</text><text data-delta="1" bindtap="stepReplay">下一步</text><text bindtap="speedReplay">{{rate}}×</text></view>
+          </view>
+          <view class="voy-summary">
+            <view>财富走势 · 我的净变化 {{trend.net>0?'+':''}}{{trend.net}} ₱</view>
+            <text wx:for="{{trend.series}}" wx:key="seat" style="color:{{item.color}};margin-right:14rpx;">● {{item.name}}</text>
+            <view class="plot">
+              <block wx:for="{{trend.series}}" wx:key="seat" wx:for-item="series"><view wx:for="{{series.lines}}" wx:key="i" class="segment" style="{{item.style}}"></view></block>
+              <view class="cursor" style="left:{{part*480/total}}rpx"></view>
+            </view>
+            <view class="result"><text>开局</text><text>范围 {{trend.low}} ~ {{trend.high}}</text><text>终局</text></view>
+            <view wx:if="{{!trend.positive}}">本局没有财富增加的航程</view>
+            <view wx:for="{{trend.links}}" wx:key="text" class="voy-event" data-part="{{item.part}}" bindtap="moveReview">{{item.text}} ›</view>
+          </view>
+          <view class="result"><text data-step="-1" bindtap="moveReview">{{part>1?'‹ 上一程':''}}</text><text>第 {{part}} / {{total}} 航程</text><text data-step="1" bindtap="moveReview">{{part<total?'下一程 ›':''}}</text></view>
+          <view class="voy-summary">
+            <view class="result" bindtap="switchBill"><text>我的收支 · {{whole?'全局':'第'+part+'航程'}}</text><text>{{whole?'看本程':'看全局'}} ›</text></view>
+            <block wx:for="{{[whole ? bill : analysis.bill]}}" wx:for-item="b" wx:key="*this">
+              <view wx:if="{{b.main}}" class="voy-event">最大非借款入账 · {{b.main}}</view>
+              <view class="result" wx:for="{{b.rows}}" wx:key="name"><text>{{item.name}}</text><text>{{item.value>0?'+':''}}{{item.value}}</text></view>
+              <view>现金变化 {{b.dc}} · 非现金净值变化 {{b.assets}}</view>
+              <view>财富变化 {{b.dw}} ₱（借款不计为收益）</view>
+            </block>
+            <view class="voy-row"><text>玩家</text><text>现金（变化）</text><text>财富（变化）</text></view>
+            <view class="voy-row" wx:for="{{analysis.rows}}" wx:for-item="p" wx:key="seat"><text>{{p.name}}</text><text>{{p.cash}} ({{p.dc>0?'+':''}}{{p.dc}})</text><text>{{p.wealth}} ({{p.dw>0?'+':''}}{{p.dw}})</text></view>
+            <view class="voy-event" wx:for="{{analysis.events}}" wx:for-item="ev" wx:key="index">{{ev}}</view>
+          </view>
+          <view wx:for="{{lines}}" wx:for-item="line" wx:for-index="seq" wx:key="seq">{{seq+1}} · {{line}}</view>
+        </block>
+        <view class="result" wx:for="{{item.ranking}}" wx:for-item="player" wx:key="seat"><text>第 {{player.place}} 名　{{player.name}}</text><text>{{player.wealth}} ₱</text></view>
+      </view>
+      </block>
+    </view>
+
+    <empty-state
+      wx:else
+      icon="/assets/nav/icon_3.png"
+      text="还没有对局记录"
+      hint="完成一局对战后，战绩会自动出现在这里"
+      buttonText="开一局"
+      bind:action="onEmptyPlay"
+    />
+  </scroll-view>
+</view>

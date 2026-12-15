@@ -1,0 +1,85 @@
+<view class="page">
+  <nav-bar title="设置" subtitle="资料与偏好" />
+
+  <scroll-view class="body" scroll-y enable-flex>
+
+    <!-- 玩家资料 -->
+    <view class="section">
+      <text class="section__title">玩家资料</text>
+      <view class="profile">
+        <button class="profile__avatar-btn" open-type="chooseAvatar" bindchooseavatar="onChooseAvatar">
+          <image class="profile__avatar" src="{{profile.avatar}}" mode="aspectFill" />
+          <text class="profile__avatar-tip">点击更换</text>
+        </button>
+        <view class="profile__main">
+          <view class="profile__name-row" bindtap="onEditName" hover-class="profile__name-row--hover">
+            <text class="profile__name">{{profile.nickname}}</text>
+            <text class="profile__edit">修改</text>
+          </view>
+          <view class="profile__meta">
+            <view class="lv-chip"><text class="lv-chip__text">Lv.{{profile.level}}</text></view>
+            <text class="profile__title">{{profile.title}}</text>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 游戏偏好 -->
+    <view class="section">
+      <text class="section__title">游戏偏好</text>
+      <view class="list">
+        <view class="item">
+          <view class="item__main">
+            <text class="item__label">音效</text>
+            <text class="item__desc">放置帮众、掷骰与结算提示音</text>
+          </view>
+          <switch class="item__switch" checked="{{settings.sound}}" data-key="sound" bindchange="onToggle" color="#f7b334" />
+        </view>
+        <view class="item">
+          <view class="item__main">
+            <text class="item__label">背景音乐</text>
+            <text class="item__desc">对局中的环境音乐</text>
+          </view>
+          <switch class="item__switch" checked="{{settings.music}}" data-key="music" bindchange="onToggle" color="#f7b334" />
+        </view>
+        <view class="item">
+          <view class="item__main">
+            <text class="item__label">震动反馈</text>
+            <text class="item__desc">关键操作时轻微震动</text>
+          </view>
+          <switch class="item__switch" checked="{{settings.vibrate}}" data-key="vibrate" bindchange="onToggle" color="#f7b334" />
+        </view>
+        <view class="item">
+          <view class="item__main">
+            <text class="item__label">动画效果</text>
+            <text class="item__desc">船移动与结算动画；关闭可提速</text>
+          </view>
+          <switch class="item__switch" checked="{{settings.animation}}" data-key="animation" bindchange="onToggle" color="#f7b334" />
+        </view>
+        <view class="item">
+          <view class="item__main">
+            <text class="item__label">自动进入下一航程</text>
+            <text class="item__desc">结算后不停顿直接继续</text>
+          </view>
+          <switch class="item__switch" checked="{{settings.autoNextRound}}" data-key="autoNextRound" bindchange="onToggle" color="#f7b334" />
+        </view>
+      </view>
+    </view>
+
+    <!-- 其他 -->
+    <view class="section">
+      <text class="section__title">其他</text>
+      <view class="list">
+        <view class="item item--tap" bindtap="onAbout" hover-class="item--hover">
+          <text class="item__label">关于</text>
+          <text class="item__value">v{{version}}</text>
+        </view>
+        <view class="item item--tap" bindtap="onReset" hover-class="item--hover">
+          <text class="item__label item__label--danger">恢复默认设置</text>
+          <text class="item__value">清空记录</text>
+        </view>
+      </view>
+      <text class="note">恢复默认设置会清空对局记录与收藏，昵称和头像会保留。</text>
+    </view>
+  </scroll-view>
+</view>

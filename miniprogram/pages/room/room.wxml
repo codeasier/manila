@@ -1,0 +1,122 @@
+<!-- 房间页：创建 / 加入好友房间 → 等待区 → 房主开局 -->
+<view class="room" style="--status-bar: {{statusBarHeight}}px;">
+  <view class="topbar">
+    <view class="topbar__bg"></view>
+    <view class="topbar__inner" style="padding-top: {{statusBarHeight}}px;">
+      <view class="topbar__btn" bindtap="onBack" hover-class="topbar__btn--hover">
+        <view class="topbar__arrow"></view>
+      </view>
+      <text class="topbar__title text-gold-stroke">好友房间</text>
+      <view class="topbar__placeholder"></view>
+    </view>
+  </view>
+
+  <!-- 加载中 -->
+  <view wx:if="{{stage === 'loading'}}" class="center">
+    <text class="center__text">正在连接…</text>
+  </view>
+
+  <!-- 未登录：房间对战必须有真实身份（服务端按 uid 校验座位） -->
+  <view wx:elif="{{stage === 'login'}}" class="center">
+    <image class="port-icon" src="/assets/lobby/icon_room.png" mode="aspectFit"/>
+    <text class="center__title">{{joining ? '加入房间 ' + joinCode : '和微信好友开一局'}}</text>
+    <text class="center__text">房间对战需要识别你的身份，才能分配座位、防止替别人出牌。</text>
+    <button type="primary" loading="{{busy}}" disabled="{{busy}}" bindtap="onLogin">{{busy ? '正在验证微信身份' : '微信一键登录'}}</button>
+    <text wx:if="{{loginError}}" class="center__err">{{loginError}}</text>
+  </view>
+
+  <!-- 建房 / 加房 -->
+  <scroll-view wx:elif="{{stage === 'home'}}" class="body" scroll-y>
+    <view class="port-banner"><image src="/assets/lobby/icon_room.png" mode="aspectFit"/><view><text class="port-heading">好友约局</text><text>3–5 人 · 空位由 AI 补齐</text></view></view>
+    <view class="opts tabs">
+      <view class="opt {{joining ? '' : 'is-on'}}" data-mode="create" bindtap="switchMode">创建房间</view>
+      <view class="opt {{joining ? 'is-on' : ''}}" data-mode="join" bindtap="switchMode">加入房间</view>
+    </view>
+    <view wx:if="{{!joining}}" class="block wood-card">
+      <text class="block__title">选择总人数</text>
+      <text class="block__note">创建后把房间号发给好友；人不够时由 AI 补位。</text>
+      <view class="opts">
+        <view
+          wx:for="{{counts}}"
+          wx:key="n"
+          class="opt {{playerCount === item.n ? 'is-on' : ''}}"
+          data-n="{{item.n}}"
+          bindtap="onPickCount"
+        >
+          <text class="opt__v">{{item.n}} 人</text>
+        </view>
+      </view>
+      <block wx:for="{{counts}}" wx:key="n"><text wx:if="{{playerCount === item.n}}" class="selection">{{item.desc}}</text></block>
+      <view class="btn-gold" bindtap="onCreate">
+        <text class="btn-gold__text">创建房间</text>
+      </view>
+    </view>
+
+    <view wx:else class="block wood-card">
+      <text class="block__title">输入房间号</text>
+      <text class="block__note">输入好友发来的 6 位房间号。</text>
+      <input
+        class="code-input"
+        value="{{joinCode}}"
+        placeholder="房间号"
+        maxlength="6"
+        bindinput="onCodeInput"
+      />
+      <view class="btn-gold" bindtap="onJoin">
+        <text class="btn-gold__text">加入</text>
+      </view>
+    </view>
+
+    <text wx:if="{{error}}" class="body__err">{{error}}</text>
+    <view class="body__pad"></view>
+  </scroll-view>
+
+  <!-- 等待区 -->
+  <scroll-view wx:else class="body" scroll-y>
+    <view class="block wood-card">
+      <text class="block__title">房间号</text>
+      <view class="code" bindtap="onCopyCode">
+        <text class="code__text">{{code}}</text>
+        <text class="code__hint">点击复制</text>
+      </view>
+      <button wx:if="{{botsToFill > 0}}" class="invite" open-type="share">邀请微信好友</button>
+    </view>
+
+    <view class="block wood-card">
+      <text class="block__title">{{slots.length ? '已入座' : '正在同步座位'}} {{members.length}} / {{playerCountInRoom}}</text>
+      <view wx:if="{{reconnecting}}" class="crew-retry" bindtap="refreshRoom">同步中断，正在重试 · 点此刷新</view>
+      <view wx:elif="{{!isHost && hostWait >= 0}}" class="block__note">房主暂离 · {{hostWait > 0 ? '约 ' + hostWait + ' 秒后自动交接给在线且已准备的成员' : '等待在线成员准备后接任'}}</view>
+      <view wx:elif="{{isHost}}" class="block__note">离开等待页满 60 秒，首位在线且已准备的好友将接任房主。</view>
+      <view class="crew-grid">
+        <view wx:for="{{slots}}" wx:key="number" class="crew-slot {{item.isMe ? 'mine' : ''}} {{item.empty ? 'vacant' : ''}}">
+          <image wx:if="{{item.avatar}}" class="crew-face" mode="aspectFill" src="{{item.avatar}}" />
+          <text wx:else class="crew-face">{{item.initial}}</text>
+          <text class="crew-name">{{item.name}}</text>
+          <text class="crew-role {{item.host ? 'host' : ''}}">{{item.number}}号 · {{item.empty ? (waitForHumans ? '等好友' : '空位') : item.role}}</text>
+          <view wx:if="{{isHost && !item.empty && !item.host}}" data-member="{{item.memberId}}" bindtap="memberMenu" class="crew-retry">管理</view>
+          <text wx:if="{{!item.empty}}" class="crew-check {{item.ready ? '' : 'pending'}}">{{item.ready ? '已准备' : '未准备'}}</text>
+        </view>
+      </view>
+      <view wx:if="{{isHost && slots.length}}" class="fill-policy">
+        <text>等真人坐满再开局</text>
+        <switch checked="{{waitForHumans}}" disabled="{{busy || reconnecting}}" bindchange="toggleFullRoom" color="#258779" />
+      </view>
+      <text wx:if="{{isHost && waitForHumans}}" class="block__note">仅本次房主操作生效，重新进入或交接后重置。</text>
+      <text wx:elif="{{slots.length && botsToFill > 0}}" class="block__note">还差 {{botsToFill}} 人，未满员开局时由 AI 补位。</text>
+    </view>
+
+    <view wx:if="{{isHost && waitForHumans && botsToFill > 0}}" class="btn-gold waiting"><text class="btn-gold__text">还差 {{botsToFill}} 位好友入座</text></view>
+    <view wx:elif="{{isHost && pendingCount}}" class="btn-gold waiting"><text class="btn-gold__text">等待 {{pendingCount}} 位玩家准备</text></view>
+    <view wx:elif="{{isHost}}" class="btn-gold" bindtap="onStart">
+      <text class="btn-gold__text">{{reconnecting ? '等待恢复连接' : (busy ? '正在开局…' : (botsToFill ? '开始对局 · AI 补 ' + botsToFill + ' 席' : '开始对局 · 全员入座'))}}</text>
+    </view>
+    <view wx:elif="{{slots.length}}" class="btn-gold {{busy || reconnecting ? 'waiting' : ''}}" bindtap="onToggleReady">
+      <text class="btn-gold__text">{{reconnecting ? '等待恢复连接' : (busy ? '同步中…' : (myReady ? '取消准备' : '准备'))}}</text>
+    </view>
+    <view wx:if="{{slots.length}}" class="crew-retry" bindtap="manageRoom">{{isHost ? '解散房间' : '退出房间'}}</view>
+    <text wx:if="{{!isHost && myReady}}" class="block__note center-note">已准备，等待房主开局</text>
+
+    <text wx:if="{{error}}" class="body__err">{{error}}</text>
+    <view class="body__pad"></view>
+  </scroll-view>
+</view>

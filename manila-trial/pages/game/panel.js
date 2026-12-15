@@ -1,0 +1,546 @@
+/**
+ * 操作面板构建（纯函数）
+ *
+ * 统一交互模型：每个阶段给出「选项组 choiceGroups」+「主按钮 primary」+「次按钮 secondary」。
+ * 玩家点选项再点主按钮提交；放置阶段也可以直接点牌桌上的空位。
+ *
+ * ⚠️ 这里只负责「呈现哪些选项、哪个被选中」，不做任何规则判断：
+ * 能不能做、做完发生什么，全部由引擎 validate / apply 决定。
+ */
+
+const E = require('../../engine/engine');
+const R = require('../../engine/rules-data');
+
+const PHASE_NAMES = {
+  AUCTION: '竞标港务长',
+  HM_BUY_SHARE: '港务长买股票',
+  HM_LOAD_CARGO: '港务长装货',
+  HM_PLACE_SHIPS: '港务长摆船',
+  PLACE: '放置手下',
+  MOVE: '掷骰移船',
+  PIRATE_BOARD: '海盗登船',
+  PILOT: '领航员领航',
+  PIRATE_PLUNDER: '海盗劫掠',
+  PRICE_UP: '航程结算',
+  GAME_OVER: '游戏结束'
+};
+
+/** 顶部两个页签对应的阶段分组 */
+const PHASE_GROUP = {
+  AUCTION: 'bid',
+  PLACE: 'place',
+  MOVE: 'place',
+  PIRATE_BOARD: 'place',
+  PILOT: 'place',
+  PIRATE_PLUNDER: 'place'
+};
+
+/** 轮次的中文序号：主标题写「第一轮 · 放置船位」 */
+const CN_NUM = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
+
+function permutations(arr) {
+  if (arr.length <= 1) return [arr.slice()];
+  const out = [];
+  for (let i = 0; i < arr.length; i++) {
+    const rest = arr.slice(0, i).concat(arr.slice(i + 1));
+    permutations(rest).forEach((p) => out.push([arr[i]].concat(p)));
+  }
+  return out;
+}
+
+function isAtSea(ship) {
+  return !!ship && !ship.arrived && !ship.docked;
+}
+
+/**
+ * 顶部标题卡的内容：主标题 + 副标题 + 是否进行中。
+ *
+ * 主标题格式「第一轮 · 放置船位」：轮次在前、动作在后，一眼看出走到哪一步；
+ * 副标题给阶段进度「航行阶段（第1轮/共3轮）」。
+ *
+ * ⚠️ 轮次口径：脚本里的 step.round 是「本航程第几轮」，但放置阶段与移动阶段
+ * 共用一个 round 编号（4 人局里 1 轮放置 + 3 轮移动是 round 1..3）。
+ * 所以主标题的轮次取 step.round，副标题的「共 N 轮」按阶段分别算，
+ * 不能直接拿 step.round 当总数分母。
+ */
+function stageInfo(g, step) {
+  const placeRounds = g.players.length === 3 ? R.SHIP.placeRounds3P : R.SHIP.placeRounds;
+  const round = step ? step.round : 1;
+  const moveRounds = R.SHIP.moveRounds;
+  const roundLabel = `第${CN_NUM[Math.min(Math.max(round, 1), 9)]}轮`;
+
+  switch (g.phase) {
+    case E.PHASE.AUCTION:
+      return { title: `${roundLabel} · 竞标港务长`, sub: `出价最高者履职 · 底价 1`, live: true };
+    case E.PHASE.HM_BUY_SHARE:
+      return { title: `${roundLabel} · 港务长买股票`, sub: '可买 1 张，也可不买', live: true };
+    case E.PHASE.HM_LOAD_CARGO:
+      return { title: `${roundLabel} · 港务长装货`, sub: '4 种货物选 3 种上船', live: true };
+    case E.PHASE.HM_PLACE_SHIPS:
+      return { title: `${roundLabel} · 港务长摆船`, sub: `三个起点合计 ${R.SHIP.startSum}`, live: true };
+    case E.PHASE.PLACE:
+      return {
+        title: `${roundLabel} · 放置船位`,
+        sub: `第${round}轮/共${placeRounds}轮`,
+        live: true
+      };
+    case E.PHASE.MOVE:
+      return {
+        title: `${roundLabel} · 掷骰移船`,
+        sub: `第${Math.min(round, moveRounds)}轮/共${moveRounds}轮`,
+        live: true
+      };
+    case E.PHASE.PIRATE_BOARD:
+      return { title: `${roundLabel} · 海盗登船`, sub: '有船停在第 13 格', live: true };
+    case E.PHASE.PILOT:
+      // ⚠️ 领航员这一步在脚本里是 `{ type: 'PILOT' }`，**没有 round 字段**，
+      // 套用 roundLabel 会得到「第undefined轮」。它夹在放置与移船之间，
+      // 不属于任何一轮，所以标题不带轮次。
+      return { title: '领航员领航', sub: '移动在航的船', live: true };
+    case E.PHASE.PIRATE_PLUNDER:
+      return { title: `${roundLabel} · 海盗劫掠`, sub: '决定被劫船只去向', live: true };
+    case E.PHASE.PRICE_UP:
+      return { title: `第 ${g.voyage} 航程 · 结算`, sub: '本航程收益已入账', live: false };
+    case E.PHASE.GAME_OVER:
+      return { title: '游戏结束', sub: `共 ${g.voyage} 个航程`, live: false };
+    default:
+      return { title: PHASE_NAMES[g.phase] || '', sub: '', live: false };
+  }
+}
+
+/**
+ * 取某个选项组当前选中的值。
+ * dataset 里的值永远是字符串（'2' 而非 2），直接参与算术会变成字符串拼接
+ * （0 + '2' === '02'），所以这里统一转成数字。
+ */
+function picked(state, group, fallback) {
+  const v = state.choicePick[group];
+  if (v === undefined || v === null || v === '') return fallback;
+  const n = Number(v);
+  return Number.isNaN(n) ? v : n;
+}
+
+/**
+ * 构建当前阶段的面板。
+ * @param {object} state 页面 data 里与面板选择相关的字段：
+ *   choicePick / cargoPick / starts / pilotMoves / pilotMax
+ * @param {object} ctx { game, turnSeat, isMyTurn }
+ */
+function buildPanel(state, ctx) {
+  const g = ctx.game;
+  const vs = g.vs;
+  const isMyTurn = ctx.isMyTurn;
+  // ⚠️ 我的座位从 ctx.me 取，不写死 0 —— 联机时每个人是自己的座位
+  const me = ctx.me === undefined ? 0 : ctx.me;
+
+  const p = {
+    panelType: 'wait',
+    phaseHint: '',
+    choiceGroups: [],
+    primary: { label: '', sub: '', disabled: true, gold: false, action: '' },
+    secondary: null,
+    stageTitle: '',
+    stageSub: '',
+    stageLive: false,
+    // 海盗挤人才有值；每个阶段都要显式重置，否则上一阶段的值会被 Object.assign 留下
+    boardEject: null
+  };
+
+  const turnName = ctx.turnSeat >= 0 ? g.players[ctx.turnSeat].name : '—';
+
+  // ⚠️ 必须 return p：调用处写的是 `return waiting(...)`，
+  // 漏掉 return 会让 buildPanel 返回 undefined，Object.assign 忽略它，
+  // 面板字段停在上一阶段的状态（曾表现为 PLACE 阶段仍显示拍卖面板）。
+  const waiting = (text) => {
+    p.panelType = 'wait';
+    p.phaseHint = text;
+    p.primary = { label: `${turnName} 行动中`, sub: text, disabled: true, gold: false, action: '' };
+    p.secondary = null;
+    return p;
+  };
+
+  const step = g.script[vs.stepIndex];
+  // ⚠️ 领航员那一步（{ type: 'PILOT' }）没有 round 字段，step.round 是 undefined，
+  // 拼出来会是「第 undefined 轮」。只在 round 存在时才给轮次前缀。
+  const roundLabel = step && step.round ? `第 ${step.round} 轮` : '';
+
+  // 顶部标题卡用：主标题（阶段名）与副标题（轮次进度）
+  const stage = stageInfo(g, step);
+  p.stageTitle = stage.title;
+  p.stageSub = stage.sub;
+  p.stageLive = stage.live;
+
+  switch (g.phase) {
+    case E.PHASE.AUCTION: {
+      if (!isMyTurn) return waiting('等待出价');
+      const a = vs.auction;
+      const cap = E.payable(g, me);
+      const delta = picked(state, 'bid', 1);
+      const amount = a.currentBid + delta;
+      p.panelType = 'auction';
+      p.phaseHint = a.currentBid > 0
+        ? `当前最高 ${a.currentBid}（${a.highBidder !== null ? g.players[a.highBidder].name : '—'}）`
+        : '你是首个出价者，底价至少 1 比索';
+      p.choiceGroups = [{
+        key: 'bid',
+        label: '',
+        color: '',
+        items: [1, 2, 5].map((dv) => ({
+          k: 'bid',
+          v: String(dv),
+          label: `+${dv}`,
+          sub: String(a.currentBid + dv),
+          picked: dv === delta,
+          disabled: a.currentBid + dv > cap
+        }))
+      }];
+      p.primary = {
+        label: `出价 ${amount}`,
+        sub: `付给钱箱 · 可付 ${cap}`,
+        disabled: amount > cap,
+        gold: true,
+        action: 'bid'
+      };
+      p.secondary = { label: '放弃', action: 'passAuction' };
+      return p;
+    }
+
+    case E.PHASE.HM_BUY_SHARE: {
+      if (!isMyTurn) return waiting('港务长正在决定是否买股票');
+      p.panelType = 'buyShare';
+      p.phaseHint = '港务长可以买 1 张股票，也可以不买';
+      const pick = picked(state, 'share', '');
+      const opts = R.GOODS_ORDER.map((k) => {
+        const price = E.sharePrice(g, k);
+        return {
+          k: 'share',
+          v: k,
+          label: R.GOODS[k].name,
+          sub: `${price} · 剩${g.market[k]}`,
+          picked: k === pick,
+          disabled: g.market[k] <= 0 || E.payable(g, me) < price,
+          // chip 的强调线画在深色底上，肉豆蔻的黑色会看不见，所以用 ink
+          color: R.GOODS[k].ink
+        };
+      });
+      p.choiceGroups = [{ key: 'share', label: '买股票', color: '', items: opts }];
+      const chosen = opts.find((o) => o.picked && !o.disabled);
+      p.primary = chosen
+        ? { label: `买 ${chosen.label}`, sub: `花费 ${chosen.sub.split(' ')[0]}`, disabled: false, gold: true, action: 'buyShare' }
+        : { label: '不买', sub: '港务长也可以不买', disabled: false, gold: false, action: 'skipShare' };
+      return p;
+    }
+
+    case E.PHASE.HM_LOAD_CARGO: {
+      if (!isMyTurn) return waiting('港务长正在装货');
+      p.panelType = 'loadCargo';
+      p.phaseHint = '4 种货物选 3 种上船，剩下 1 种留岸';
+      const pick = state.cargoPick || [];
+      p.choiceGroups = [{
+        key: 'cargo',
+        label: '装货',
+        color: '',
+        items: R.GOODS_ORDER.map((k) => ({
+          k: 'cargo',
+          v: k,
+          label: R.GOODS[k].name,
+          sub: `利润 ${R.GOODS[k].profit}`,
+          picked: pick.indexOf(k) >= 0,
+          disabled: false,
+          // chip 的强调线画在深色底上，肉豆蔻的黑色会看不见，所以用 ink
+          color: R.GOODS[k].ink
+        }))
+      }];
+      p.primary = {
+        label: '确认装货',
+        sub: `已选 ${pick.length} / 3`,
+        disabled: pick.length !== 3,
+        gold: true,
+        action: 'confirmCargo'
+      };
+      return p;
+    }
+
+    case E.PHASE.HM_PLACE_SHIPS: {
+      if (!isMyTurn) return waiting('港务长正在摆船');
+      p.panelType = 'placeShips';
+      const starts = state.starts || [3, 3, 3];
+      const lane = picked(state, 'lane', 0);
+      p.phaseHint = `三个起点之和必须等于 ${R.SHIP.startSum}，每艘 ${R.SHIP.startMin}–${R.SHIP.startMax}`;
+      p.choiceGroups = [
+        {
+          key: 'lane',
+          label: '摆船',
+          color: '',
+          items: [0, 1, 2].map((l) => {
+            const ship = vs.ships[l];
+            const name = ship ? R.GOODS[ship.goods].name : '—';
+            return {
+              k: 'lane',
+              v: String(l),
+              label: name,
+              sub: `起点 ${starts[l]}`,
+              picked: l === lane,
+              disabled: false,
+              color: ship ? R.GOODS[ship.goods].ink : ''
+            };
+          })
+        },
+        {
+          key: 'delta',
+          label: '',
+          color: '',
+          items: [
+            { k: 'delta', v: '-1', label: '−1', sub: '', picked: false, disabled: starts[lane] <= R.SHIP.startMin },
+            { k: 'delta', v: '1', label: '+1', sub: '', picked: false, disabled: starts[lane] >= R.SHIP.startMax }
+          ]
+        }
+      ];
+      const sum = starts.reduce((a, b) => a + b, 0);
+      p.primary = {
+        label: '确认摆船',
+        sub: `合计 ${sum} / ${R.SHIP.startSum}`,
+        disabled: sum !== R.SHIP.startSum,
+        gold: true,
+        action: 'confirmStarts'
+      };
+      return p;
+    }
+
+    case E.PHASE.PLACE: {
+      if (!isMyTurn) return waiting('等待放置手下');
+      p.panelType = 'place';
+      p.phaseHint = `${roundLabel}放置 · 点击牌桌上的空位`;
+      // 放置阶段不给选项组：操作就是点牌桌上的空位，没有需要先选的东西。
+      // 原来这里有一行「关注 | 人参 第5格 | 玉 第4格 | 丝绸 第0格」，
+      // 纯粹是重复信息 —— 船在哪一格在航道上看得一清二楚。
+      // 移除后省出的约 36px 全部还给中央海域，0 格的船才不会被操作栏截断。
+      p.primary = {
+        label: '本轮不放',
+        sub: `${roundLabel} · 或点牌桌空位`,
+        disabled: false,
+        gold: false,
+        action: 'passPlace'
+      };
+      return p;
+    }
+
+    case E.PHASE.MOVE: {
+      if (vs.pendingArrive) {
+        if (!isMyTurn) return waiting('多船同时进港，等待港务长决定顺序');
+        p.panelType = 'arriveOrder';
+        p.phaseHint = '多艘船同时进港，你来决定谁先占泊位';
+        const perms = permutations(vs.pendingArrive);
+        const cur = state.choicePick.order === undefined ? perms[0].join(',') : String(state.choicePick.order);
+        p.choiceGroups = [{
+          key: 'order',
+          label: '进港顺序',
+          color: '',
+          items: perms.map((order) => ({
+            k: 'order',
+            v: order.join(','),
+            label: order.map((l) => R.GOODS[g.vs.ships[l].goods].name).join(' → '),
+            sub: '先到占 A',
+            picked: order.join(',') === cur,
+            disabled: false
+          }))
+        }];
+        p.primary = { label: '确认顺序', sub: '先到者占泊位 A', disabled: false, gold: true, action: 'arriveOrder' };
+        return p;
+      }
+      if (!isMyTurn) return waiting('港务长掷骰');
+      p.panelType = 'roll';
+      p.phaseHint = `${roundLabel}移动`;
+      p.primary = {
+        label: '掷骰',
+        sub: `${roundLabel} · 驱动三艘船`,
+        disabled: false,
+        gold: true,
+        action: 'roll'
+      };
+      return p;
+    }
+
+    case E.PHASE.PIRATE_BOARD: {
+      if (!isMyTurn) return waiting('等待海盗决定是否登船');
+      p.panelType = 'pirateBoard';
+      p.phaseHint = '有船正好停在 13 格，你可以登船占一个货舱位';
+      const pick = picked(state, 'board', '');
+      const opts = (vs.boardLanes || []).map((lane) => {
+        const ship = vs.ships[lane];
+        const slots = R.GOODS[ship.goods].slots;
+        const free = E.cheapestFreeSlot(slots, ship.crew);
+        // 船满时走官方变体：可以挤掉一名帮众，但要选踢谁
+        const full = free < 0;
+        const victims = full ? E.ejectableCrew(ship) : [];
+        // 先用「能不能挤人」探一下：其他船还有空位时引擎会拒
+        const canEject = full && !!victims.length
+          && E.validate(g, { type: 'PIRATE_BOARD', seat: me, lane, victimSlot: victims[0].slot }).ok;
+        const ok = full ? canEject : E.validate(g, { type: 'PIRATE_BOARD', seat: me, lane }).ok;
+        const ejectKey = `eject${lane}`;
+        const victimPick = picked(state, ejectKey, victims.length ? victims[0].slot : null);
+        return {
+          k: 'board',
+          v: String(lane),
+          label: R.GOODS[ship.goods].name + '船',
+          sub: !full ? `舱位费 ${slots[free]}` : (canEject ? '已满 · 可挤掉一人' : '已满'),
+          picked: String(lane) === pick,
+          disabled: !ok,
+          color: R.GOODS[ship.goods].ink,
+          // 挤人时才有的二级选项：踢掉哪一位
+          eject: canEject
+            ? victims.map((c) => ({
+              k: ejectKey,
+              v: String(c.slot),
+              label: g.players[c.seat].name,
+              sub: `第 ${c.slot + 1} 舱`,
+              picked: c.slot === victimPick,
+              disabled: false
+            }))
+            : null
+        };
+      });
+      p.choiceGroups = [{ key: 'board', label: '登船', color: '', items: opts }];
+      const chosen = opts.find((o) => o.picked && !o.disabled);
+      if (chosen && chosen.eject) {
+        // 挤人时主按钮要等玩家选好踢谁（默认已选第一位，可直接确认）
+        const victimPick = picked(state, `eject${chosen.v}`, Number(chosen.eject[0].v));
+        const victim = chosen.eject.find((x) => Number(x.v) === victimPick) || chosen.eject[0];
+        p.choiceGroups.push({
+          key: `eject${chosen.v}`,
+          label: '挤掉谁',
+          color: '',
+          items: chosen.eject
+        });
+        p.primary = {
+          label: `挤掉 ${victim.label} 登船`,
+          sub: `${chosen.label} 已满 · 对方帮众归还`,
+          disabled: false,
+          gold: true,
+          action: 'pirateBoard'
+        };
+        p.boardEject = { lane: Number(chosen.v), victimSlot: Number(victim.v) };
+        return p;
+      }
+      p.primary = chosen
+        ? { label: `登上${chosen.label}`, sub: chosen.sub, disabled: false, gold: true, action: 'pirateBoard' }
+        : { label: '不登船', sub: '留在海盗船上', disabled: false, gold: false, action: 'pirateSkip' };
+      return p;
+    }
+
+    case E.PHASE.PIRATE_PLUNDER: {
+      const lane = vs.plunderQueue[vs.plunderPos];
+      if (!isMyTurn) return waiting('等待海盗船长决定被劫船只去向');
+      p.panelType = 'piratePlunder';
+      const ship = vs.ships[lane];
+      const goods = ship ? R.GOODS[ship.goods].name : '';
+      p.phaseHint = `被劫的 ${goods} 船算进港还是进船坞？`;
+      const pick = picked(state, 'dest', 'harbor');
+      p.choiceGroups = [{
+        key: 'dest',
+        label: `${goods}船去向`,
+        color: ship ? R.GOODS[ship.goods].ink : '',
+        items: [
+          { k: 'dest', v: 'harbor', label: '送进港', sub: '货物涨价', picked: pick === 'harbor', disabled: false },
+          { k: 'dest', v: 'dock', label: '送进船坞', sub: '不涨价', picked: pick === 'dock', disabled: false }
+        ]
+      }];
+      p.primary = {
+        label: pick === 'harbor' ? '送进港' : '送进船坞',
+        sub: pick === 'harbor' ? '算到港，货物涨价' : '算触礁，不涨价',
+        disabled: false,
+        gold: true,
+        action: 'plunderDecide'
+      };
+      return p;
+    }
+
+    case E.PHASE.PILOT: {
+      const cur = vs.pilotQueue[vs.pilotPos];
+      if (!isMyTurn) return waiting('等待领航员行动');
+      p.panelType = 'pilot';
+      const max = cur.pilot === 'small' ? 1 : 2;
+      const moves = state.pilotMoves || [];
+      p.pilotMax = max;
+      p.phaseHint = cur.pilot === 'small'
+        ? '小领航员：选 1 艘船前进或后退 1 格'
+        : '大领航员：1 艘船 ±2 格，或 2 艘船各 ±1 格';
+      const lanes = [0, 1, 2].filter((l) => isAtSea(vs.ships[l]));
+      const selLane = picked(state, 'pilotLane', null);
+      // 已在第 0 格的船不能再后退（引擎会拒，这里提前置灰，避免白点一下）
+      const canGoBack = (dv) => {
+        if (selLane === null || selLane === undefined) {
+          return lanes.some((l) => vs.ships[l].pos + dv >= 0);
+        }
+        return vs.ships[selLane].pos + dv >= 0;
+      };
+      p.choiceGroups = [
+        {
+          key: 'pilotLane',
+          label: cur.pilot === 'small' ? '小领航员' : '大领航员',
+          color: '',
+          items: lanes.map((l) => {
+            const got = moves.find((m) => m.lane === l);
+            const ship = vs.ships[l];
+            return {
+              k: 'pilotLane',
+              v: String(l),
+              label: R.GOODS[ship.goods].name,
+              sub: got
+                ? `第 ${ship.pos} 格 · 已选 ${got.delta > 0 ? '+' : ''}${got.delta}`
+                : `第 ${ship.pos} 格`,
+              picked: !!got,
+              disabled: false,
+              color: R.GOODS[ship.goods].ink
+            };
+          })
+        },
+        {
+          key: 'pilotDelta',
+          label: '',
+          color: '',
+          items: (cur.pilot === 'small' ? [1, -1] : [2, 1, -1, -2]).map((dv) => ({
+            k: 'pilotDelta',
+            v: String(dv),
+            label: dv > 0 ? `+${dv}` : String(dv),
+            sub: '',
+            picked: false,
+            disabled: dv < 0 && !canGoBack(dv)
+          }))
+        }
+      ];
+      p.primary = {
+        label: '确认领航',
+        sub: moves.length ? moves.map(m => `${m.lane+1}船${m.delta>0?'+':''}${m.delta}`).join(' ') : '点船选目标',
+        disabled: !moves.length,
+        gold: true,
+        action: 'pilotConfirm'
+      };
+      p.secondary = { label: '不动', action: 'pilotSkip' };
+      return p;
+    }
+
+    case E.PHASE.PRICE_UP:
+      p.panelType = 'settle';
+      p.phaseHint = '本航程结算完成';
+      p.primary = { label: '下一航程', sub: `第 ${g.voyage} 航程结束`, disabled: false, gold: true, action: 'nextVoyage' };
+      return p;
+
+    case E.PHASE.GAME_OVER:
+      p.panelType = 'over';
+      p.phaseHint = '游戏结束';
+      p.primary = { label: '返回大厅', sub: '查看战绩', disabled: false, gold: true, action: 'backLobby' };
+      return p;
+
+    default:
+      return p;
+  }
+}
+
+module.exports = {
+  PHASE_NAMES,
+  PHASE_GROUP,
+  permutations,
+  picked,
+  buildPanel
+};

@@ -1,0 +1,9 @@
+{
+  "name": "manila-miniprogram",
+  "version": "1.0.0",
+  "private": true,
+  "description": "马尼拉桌游小程序（含好友房间联机）",
+  "dependencies": {
+    "@tencent-ai/workbuddy-cloud-sdk": "^0.1.4-dev.7a7e653.202612091055"
+  }
+}

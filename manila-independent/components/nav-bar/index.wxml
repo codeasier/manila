@@ -1,0 +1,13 @@
+<view class="nav" style="padding-top: {{statusBarHeight}}px;">
+  <view class="nav__bg"></view>
+  <view class="nav__inner">
+    <view wx:if="{{back}}" class="nav__back" bindtap="onBack" hover-class="nav__back--hover">
+      <view class="nav__arrow"></view>
+    </view>
+    <view class="nav__titles">
+      <text class="nav__title text-gold-stroke">{{title}}</text>
+      <text wx:if="{{subtitle}}" class="nav__sub">{{subtitle}}</text>
+    </view>
+    <view wx:if="{{back}}" class="nav__placeholder"></view>
+  </view>
+</view>

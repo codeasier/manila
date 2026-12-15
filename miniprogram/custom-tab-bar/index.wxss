@@ -1,0 +1,155 @@
+/* 自定义底部导航
+   6 格等宽 grid；深棕木质渐变底座 + 顶部暖金高光线；
+   选中态：顶部 3px 亮金发光条 + 向下淡出的暖金渐变底（不用矩形细线框）。
+
+   ⚠️ 不用 CSS background-image 引用素材 —— 项目开了 setting.minified，
+   WXSS 压缩后背景图会丢（牌桌背景就是这么丢的）。底座全部用渐变画。 */
+
+.tab-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  z-index: 100;
+  /* 底部安全区：避免文字紧贴全面屏底部指示条 */
+  padding-bottom: calc(10rpx + env(safe-area-inset-bottom, 0px));
+  background-color: #24170f;
+}
+
+/* 深棕木质渐变底座 + 顶部 1px 暖金高光线 */
+.tab-bar__bg {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background:
+    linear-gradient(180deg, rgba(255, 215, 140, 0.1) 0%, rgba(255, 215, 140, 0) 12%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.025) 0,
+      rgba(255, 255, 255, 0.025) 2rpx,
+      rgba(0, 0, 0, 0.05) 2rpx,
+      rgba(0, 0, 0, 0.05) 11rpx
+    ),
+    linear-gradient(180deg, #3d2718 0%, #2c1d14 55%, #24170f 100%);
+  border-top: 1px solid rgba(255, 215, 140, 0.45);
+  box-shadow: 0 -6rpx 20rpx rgba(0, 0, 0, 0.45);
+}
+
+/* 6 格等宽 */
+.tab-bar__list {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  align-items: stretch;
+  height: 112rpx;
+}
+
+.tab-item {
+  position: relative;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  padding-top: 6rpx;
+  transition: transform 0.16s ease-out;
+}
+
+/* 相邻 Tab 之间的极淡纵向分隔线 */
+.tab-item::after {
+  content: '';
+  position: absolute;
+  right: 0;
+  top: 22%;
+  bottom: 22%;
+  width: 1rpx;
+  background: rgba(255, 215, 140, 0.08);
+}
+
+.tab-item:last-child::after {
+  display: none;
+}
+
+.tab-item--hover {
+  transform: scale(0.94);
+}
+
+/* ---- 选中态：顶部亮金发光条 + 向下淡出的暖金渐变底 ---- */
+.tab-item__glow {
+  position: absolute;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  background: linear-gradient(180deg, rgba(235, 185, 95, 0.28) 0%, rgba(235, 185, 95, 0.04) 100%);
+  pointer-events: none;
+}
+
+.tab-item__bar {
+  position: absolute;
+  left: 16%;
+  right: 16%;
+  top: 0;
+  height: 3px;
+  border-radius: 0 0 3rpx 3rpx;
+  background: linear-gradient(90deg, #ffe08a 0%, #fff3c4 50%, #ffe08a 100%);
+  box-shadow: 0 0 10rpx rgba(255, 224, 138, 0.9), 0 2rpx 8rpx rgba(255, 200, 90, 0.6);
+}
+
+/* 图标实测：宽约 90px、高约 102px（941 基准）→ 72 x 81rpx。
+   6 列较密，图标压到 60x68rpx 避免与相邻项碰撞。 */
+.tab-item__icon {
+  position: relative;
+  width: 60rpx;
+  height: 68rpx;
+}
+
+.tab-item__label {
+  position: relative;
+  margin-top: 1rpx;
+  font-size: 24rpx;
+  line-height: 1.15;
+  font-weight: 600;
+  color: #d6b98a;
+  text-shadow: 0 2rpx 3rpx rgba(0, 0, 0, 0.6);
+  white-space: nowrap;
+}
+
+/* 英文副标题：16rpx + letter-spacing:0。
+   6 列每列只有约 58px，COLLECTIONS / SETTINGS 这类长单词
+   加字距就会撞到相邻项，所以收紧字距并允许压到 15rpx。 */
+.tab-item__en {
+  position: relative;
+  margin-top: 1rpx;
+  font-size: 16rpx;
+  line-height: 1.15;
+  letter-spacing: 0;
+  color: #a98a5c;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: clip;
+}
+
+/* 选中态：图标轻微上浮，文字提亮为亮金色。
+   注意：不要加 filter（brightness/saturate）—— 它和 will-change 一样会把 <image>
+   提升为独立合成层，小程序 WebView 下可能导致图标整块不显示。提亮由底色对比度承担。 */
+.tab-item.is-active .tab-item__icon {
+  transform: translateY(-2rpx) scale(1.05);
+}
+
+.tab-item.is-active .tab-item__label {
+  color: #ffe08a;
+  text-shadow: 0 2rpx 0 rgba(90, 52, 12, 0.85), 0 3rpx 8rpx rgba(255, 200, 90, 0.35);
+}
+
+.tab-item.is-active .tab-item__en {
+  color: #f0d79a;
+}
+
+/* Skyline 渲染模式适配（官方要求：根节点需 absolute + pointer-events） */
+.skyline .tab-bar {
+  position: absolute;
+  pointer-events: auto;
+}

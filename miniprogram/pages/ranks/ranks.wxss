@@ -1,0 +1,256 @@
+/* 排行榜页 */
+
+.page {
+  display: flex;
+  flex-direction: column;
+  height: 100vh;
+  background-color: #3a2416;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  padding: 24rpx 20rpx 40rpx;
+  background-color: #5a3a22;
+  background-image: url('/assets/common/bg_wood.jpg');
+  background-size: 100% 100%;
+  border-top: 2rpx solid rgba(247, 179, 52, 0.35);
+}
+
+/* ============ 我的成绩 ============ */
+.me {
+  display: flex;
+  align-items: center;
+  padding: 22rpx 24rpx;
+  margin-bottom: 26rpx;
+  border-radius: 18rpx;
+  background: linear-gradient(180deg, rgba(247, 179, 52, 0.2) 0%, rgba(0, 0, 0, 0.28) 100%);
+  border: 2rpx solid rgba(247, 179, 52, 0.5);
+  box-shadow: 0 6rpx 18rpx rgba(0, 0, 0, 0.3);
+}
+
+.me__avatar {
+  flex-shrink: 0;
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 50%;
+  border: 2rpx solid rgba(255, 233, 168, 0.6);
+}
+
+.me__main {
+  flex: 1;
+  min-width: 0;
+  margin-left: 18rpx;
+}
+
+.me__name {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #fff3c4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.me__lv {
+  display: flex;
+  align-items: center;
+  margin-top: 8rpx;
+}
+
+.lv-chip {
+  display: flex;
+  align-items: center;
+  height: 32rpx;
+  padding: 0 12rpx;
+  border-radius: 6rpx;
+  background: linear-gradient(180deg, #e9b55c 0%, #b87d2c 100%);
+  border: 2rpx solid #f7d58e;
+}
+
+.lv-chip__text {
+  font-size: 20rpx;
+  font-weight: 600;
+  color: #3a2208;
+}
+
+.me__rank {
+  margin-left: 12rpx;
+  font-size: 22rpx;
+  color: #d9b98a;
+}
+
+.me__wealth {
+  flex-shrink: 0;
+  display: flex;
+  align-items: baseline;
+}
+
+.me__wealth-num {
+  font-size: 40rpx;
+  font-weight: 600;
+  color: #f7b334;
+  font-variant-numeric: tabular-nums;
+}
+
+.me__wealth-unit {
+  margin-left: 6rpx;
+  font-size: 20rpx;
+  color: #b8925a;
+}
+
+/* ============ 榜单 ============ */
+.board {
+  border-radius: 16rpx;
+  overflow: hidden;
+  background: rgba(0, 0, 0, 0.24);
+  border: 2rpx solid rgba(232, 200, 138, 0.25);
+}
+
+.board__head {
+  display: flex;
+  align-items: center;
+  height: 58rpx;
+  padding: 0 18rpx;
+  background: rgba(0, 0, 0, 0.3);
+}
+
+.board__th {
+  flex: 1;
+  font-size: 22rpx;
+  color: #b8925a;
+}
+
+.board__th--rank {
+  flex: 0 0 96rpx;
+}
+
+.board__th--wealth {
+  flex: 0 0 160rpx;
+  text-align: right;
+}
+
+.row {
+  display: flex;
+  align-items: center;
+  min-height: 92rpx;
+  padding: 0 18rpx;
+  border-bottom: 2rpx solid rgba(232, 200, 138, 0.12);
+}
+
+.row:last-child {
+  border-bottom: none;
+}
+
+.row.is-me {
+  background: rgba(247, 179, 52, 0.12);
+}
+
+.row__rank {
+  flex: 0 0 96rpx;
+}
+
+.row__badge {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  background: rgba(0, 0, 0, 0.35);
+  border: 2rpx solid rgba(232, 200, 138, 0.3);
+}
+
+.row__badge-text {
+  font-size: 24rpx;
+  font-weight: 600;
+  color: #e8c88a;
+}
+
+/* 前三名：金银铜 */
+.row__badge--1 {
+  background: linear-gradient(180deg, #ffe58a 0%, #d99a1f 100%);
+  border-color: #fff3c4;
+  box-shadow: 0 3rpx 0 #8f5a12;
+}
+
+.row__badge--2 {
+  background: linear-gradient(180deg, #f0f0f0 0%, #a8a8a8 100%);
+  border-color: #ffffff;
+  box-shadow: 0 3rpx 0 #666;
+}
+
+.row__badge--3 {
+  background: linear-gradient(180deg, #f0b890 0%, #a8683a 100%);
+  border-color: #f7d5b8;
+  box-shadow: 0 3rpx 0 #6a3a1a;
+}
+
+.row__badge--1 .row__badge-text,
+.row__badge--2 .row__badge-text,
+.row__badge--3 .row__badge-text {
+  color: #3a2208;
+}
+
+.row__player {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+}
+
+.row__avatar {
+  flex-shrink: 0;
+  width: 60rpx;
+  height: 60rpx;
+  border-radius: 50%;
+  border: 2rpx solid rgba(232, 200, 138, 0.4);
+}
+
+.row__info {
+  flex: 1;
+  min-width: 0;
+  margin-left: 14rpx;
+  display: flex;
+  flex-direction: column;
+}
+
+.row__name {
+  font-size: 26rpx;
+  font-weight: 500;
+  color: #f5e3c0;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.row__lv {
+  margin-top: 2rpx;
+  font-size: 20rpx;
+  color: #b8925a;
+}
+
+.row__wealth {
+  flex: 0 0 160rpx;
+  text-align: right;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: #f7b334;
+  font-variant-numeric: tabular-nums;
+}
+
+/* ============ 说明 ============ */
+.notice {
+  margin-top: 24rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 14rpx;
+  background: rgba(0, 0, 0, 0.2);
+  border: 2rpx solid rgba(232, 200, 138, 0.18);
+}
+
+.notice__text {
+  font-size: 22rpx;
+  line-height: 1.6;
+  color: #b8925a;
+}

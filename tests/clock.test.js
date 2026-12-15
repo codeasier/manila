@@ -1,0 +1,32 @@
+const assert = require('node:assert/strict');
+let page, now=Date.now(), callback, notices=0, index=1;
+global.Page=x=>page=x;
+global.wx={showActionSheet:o=>o.success({tapIndex:o.itemList.length===3 ? 0 : index}),showToast:()=>notices++};
+require('../manila-independent/pages/game/game');
+Date.now=()=>now;
+global.setTimeout=fn=>callback=fn;
+global.clearTimeout=()=>callback=null;
+page.setData=p=>Object.assign(page.data,p);
+page.data.isMyTurn=true;
+page.chooseClock();assert.equal(page.data.clockLeft,30);
+now+=20000;callback();assert.equal(page.data.clockLeft,10);
+page.onHide();assert.equal(callback,null);now+=50000;
+page.backgrounded=false;page.syncClock();assert.equal(page.data.clockLeft,10);
+now+=10000;callback();page.syncClock();assert.equal(notices,1);
+page.data.isMyTurn=false;page.syncClock();assert.equal(callback,null);
+page.data.isMyTurn=true;page.syncClock();assert.equal(page.data.clockLeft,30);
+index=0;page.chooseClock();assert.equal(callback,null);
+page.data.online=true;index=2;page.chooseClock();assert.equal(page.data.clockLimit,0);
+const E=require('../manila-independent/engine/engine'),AI=require('../manila-independent/engine/ai');
+page.data.online=false;page.levels=['normal','normal','normal'];page.rng=AI.makeRng(42);
+let moves=0;
+page.commit=(act,delegated)=>{assert(delegated);assert(E.apply(page.game,act).ok);moves++;page.stopClock();return true};
+function expire(mode){
+  page.game=E.createGame({playerCount:3,seed:42});page.me=E.currentSeat(page.game);
+  page.setData({clockLimit:30,clockMode:mode});page.syncClock();now+=30000;callback();
+}
+expire(1);assert.equal(moves,1);assert(!page.data.autoPlaying);
+page.takeBack();expire(2);assert(!page.data.autoPlaying);expire(2);assert(page.data.autoPlaying);
+page.syncClock();assert.equal(page.data.clockLeft,2);const stale=callback;page.takeBack();stale();assert.equal(moves,3);assert.equal(page.data.clockMode,0);
+page.guided=true;expire(2);assert.equal(moves,3);
+console.log('计时、暂停、联机隔离、单步、连续托管、取消及教学保护通过');

@@ -1,0 +1,13 @@
+const assert=require('node:assert/strict');
+const P=require('../manila-independent/utils/practice');
+const cache={};let page;
+global.wx={getStorageSync:k=>cache[k],setStorageSync:(k,v)=>cache[k]=v,navigateTo(){}};
+global.Page=p=>page=p;global.getApp=()=>({getSystem:()=>({})});
+require('../manila-independent/pages/setup/setup');
+page.setData=o=>Object.assign(page.data,o);page.onLoad();
+const picks=[3,2,1,2];
+picks.forEach((choice,row)=>page.pickPref({currentTarget:{dataset:{row,choice}}}));
+page.onStart();page.resetPrefs();page.onLoad();assert.deepEqual(page.data.prefs,picks);
+assert.deepEqual(P.resolve(picks),{seconds:90,mode:2,rate:1.5,delay:1100});
+assert.equal(P.resolve(picks,true).mode,0);assert.deepEqual(P.resolve(picks,false,true),P.resolve());
+assert.deepEqual(P.normalize([0,2,9,-1]),[0,0,0,0]);page.resetPrefs();page.onStart();page.onLoad();assert.deepEqual(page.data.prefs,[0,0,0,0]);console.log('高级设置保存、恢复、教学及联机隔离通过');

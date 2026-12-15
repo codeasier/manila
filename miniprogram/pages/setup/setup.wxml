@@ -1,0 +1,109 @@
+<!-- 开局设置：人数 / 难度 / 规则变体 -->
+<view class="setup" style="--status-bar: {{statusBarHeight}}px;">
+  <view class="topbar">
+    <view class="topbar__bg"></view>
+    <view class="topbar__inner" style="padding-top: {{statusBarHeight}}px;">
+      <view class="topbar__btn" bindtap="onBack" hover-class="topbar__btn--hover">
+        <view class="topbar__arrow"></view>
+      </view>
+      <text class="topbar__title text-gold-stroke">人机对战</text>
+      <view class="topbar__placeholder"></view>
+    </view>
+  </view>
+
+  <scroll-view class="body" scroll-y>
+    <view wx:if="{{saved}}" class="block wood-card" bindtap="resumePractice"><text class="block__title">继续上局 · {{saved}} 人 ›</text><text class="block__note">从最后一次已确认的操作继续</text></view>
+    <view class="block wood-card"><text class="block__title">快捷预设</text><view class="pref-options"><view class="pref" wx:for="{{presets}}" wx:key="name" data-i="{{index}}" bindtap="choosePreset">{{item.name}}</view></view></view>
+    <view class="port-banner"><image src="/assets/lobby/icon_ai.png" mode="aspectFit"/><view><text class="port-heading">单人练习</text><text>你和 {{playerCount - 1}} 位 AI 对手 · 无需登录</text></view></view>
+    <!-- 人数 -->
+    <view class="block wood-card">
+      <text class="block__title">人数</text>
+      <view class="opts">
+        <view
+          wx:for="{{counts}}"
+          wx:key="n"
+          class="opt {{playerCount === item.n ? 'is-on' : ''}}"
+          data-n="{{item.n}}"
+          bindtap="onPickCount"
+        >
+          <text class="opt__v">{{item.n}} 人</text>
+        </view>
+      </view>
+      <block wx:for="{{counts}}" wx:key="n"><text wx:if="{{playerCount === item.n}}" class="selection">{{item.desc}}</text></block>
+    </view>
+
+    <!-- 难度 -->
+    <view class="block wood-card">
+      <text class="block__title">AI 难度</text>
+      <view class="opts">
+        <view
+          wx:for="{{levels}}"
+          wx:key="key"
+          class="opt {{level === item.key ? 'is-on' : ''}}"
+          data-key="{{item.key}}"
+          bindtap="onPickLevel"
+        >
+          <text class="opt__v">{{item.name}}</text>
+        </view>
+      </view>
+      <block wx:for="{{levels}}" wx:key="key"><text wx:if="{{level === item.key}}" class="selection">{{item.desc}}</text></block>
+    </view>
+
+    <view class="block wood-card">
+      <label style="display:flex;align-items:center;justify-content:space-between"><text class="block__title">新手领航</text><switch checked="{{guided}}" color="#168475" bindchange="onGuideChange" /></label>
+      <text class="block__note">首次轮到你操作时讲解规则，可随时结束教学。</text>
+    </view>
+    <view class="block wood-card">
+      <view class="block__head" bindtap="toggleAdvanced"><text class="block__title">高级设置</text><text class="block__more">{{expanded ? '收起' : '展开'}}</text></view>
+      <text class="block__note">{{fields[0].labels[prefs[0]]}} · {{guided ? '教学仅提醒' : fields[1].labels[prefs[1]]}} · 开局时自动记住</text>
+      <block wx:if="{{expanded}}">
+        <view wx:for="{{fields}}" wx:key="name" wx:for-item="field" wx:for-index="row" class="pref-row">
+          <text>{{field.name}}</text>
+          <view wx:if="{{row === 1 && (guided || !prefs[0])}}" class="block__note">{{guided ? '教学中仅提醒' : '先选择每步时限'}}</view>
+          <view wx:else class="pref-options">
+            <view wx:for="{{field.labels}}" wx:key="*this" class="pref {{prefs[row] === index ? 'pref-active' : ''}}" data-row="{{row}}" data-choice="{{index}}" bindtap="pickPref">{{item}}</view>
+          </view>
+        </view>
+        <text wx:if="{{prefs[1] === 2 && !guided}}" class="block__note">首次超时代一步，连续两次超时后持续托管，可随时取消。</text>
+        <text wx:if="{{animationOff}}" class="block__note">全局动画已关闭，本局将跳过动画。</text>
+        <view class="pref-reset" bindtap="resetPrefs">恢复高级设置默认值</view>
+      </block>
+    </view>
+    <!-- 规则变体 -->
+    <view class="block wood-card">
+      <view class="block__head" bindtap="onToggleVariants">
+        <text class="block__title">规则变体</text>
+        <text class="block__more">{{showVariants ? '收起' : '展开'}}</text>
+      </view>
+      <text class="block__note">第一次玩？保留默认规则即可。</text>
+      <view wx:if="{{showVariants}}" class="variants">
+        <view
+          wx:for="{{variants}}"
+          wx:key="key"
+          class="variant"
+          data-key="{{item.key}}"
+          bindtap="onToggleVariant"
+        >
+          <view class="variant__main">
+            <text class="variant__title">{{item.title}}</text>
+            <text class="variant__desc">{{item.desc}}</text>
+          </view>
+          <view class="switch {{variantState[item.key] ? 'is-on' : ''}}">
+            <view class="switch__knob"></view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view class="body__pad"></view>
+  </scroll-view>
+
+  <view class="footer">
+    <view class="footer__bg"></view>
+    <view class="footer__inner">
+      <view class="btn-gold" bindtap="onStart">
+        <text class="btn-gold__text">开始对局 · {{playerCount}} 人 · {{level === 'easy' ? '新手' : level === 'hard' ? '困难' : '普通'}}</text>
+      </view>
+    </view>
+  </view>
+</view>

@@ -1,0 +1,47 @@
+<view class="page">
+  <nav-bar title="收藏" subtitle="规则要点与货物速查" />
+
+  <scroll-view class="body" scroll-y enable-flex>
+
+    <!-- 货物速查卡 -->
+    <view class="section">
+      <text class="section__title">货物速查</text>
+      <view class="goods">
+        <view wx:for="{{goods}}" wx:key="key" class="goods-card">
+          <view class="goods-card__swatch" style="background:{{item.color}}"></view>
+          <text class="goods-card__name">{{item.name}}</text>
+          <text class="goods-card__profit">{{item.profit}}</text>
+          <text class="goods-card__meta">{{item.slotCount}} 位 · {{item.slotsText}}</text>
+        </view>
+      </view>
+      <text class="note">数字为到港时整船可分利润；帮众均分。</text>
+    </view>
+
+    <!-- 收藏的规则章节 -->
+    <view class="section">
+      <text class="section__title">已收藏的规则</text>
+
+      <view wx:if="{{hasItems}}" class="fav-list">
+        <view wx:for="{{items}}" wx:key="key" class="fav-item">
+          <view class="fav-item__main">
+            <text class="fav-item__title">{{item.title}}</text>
+            <text class="fav-item__preview">{{item.preview}}</text>
+            <text class="fav-item__count">共 {{item.count}} 条</text>
+          </view>
+          <view class="fav-item__remove" data-key="{{item.key}}" bindtap="onRemove" hover-class="fav-item__remove--hover">
+            <text class="fav-item__remove-text">取消</text>
+          </view>
+        </view>
+      </view>
+
+      <empty-state
+        wx:else
+        icon="/assets/nav/icon_4.png"
+        text="还没有收藏"
+        hint="在「规则」页点击章节右侧的星标即可收藏"
+        buttonText="去规则页"
+        bind:action="onGoRules"
+      />
+    </view>
+  </scroll-view>
+</view>

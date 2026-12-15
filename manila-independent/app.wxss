@@ -1,0 +1,285 @@
+/* 马尼拉 · 全局样式
+   颜色全部取自素材像素采样，与美术稿保持一致 */
+
+page {
+  /* ============ 材质基准：对局 HUD 的深青底 + 金边浮雕 ============
+     三个主页面（大厅 / 好友约局 / 对局）共用这一套令牌，
+     以前各页各写一套暖棕木纹或深青蓝，导致进出房间像换了款游戏。
+     新增界面一律引用变量，不要再写裸色值。 */
+  --port-deep: #0b2126;      /* 页面最底：比 HUD 更深一档，压住整屏 */
+  --port-dark: #10292e;      /* 卡片底板 */
+  --port-base: #16393f;      /* 卡片中间调 */
+  --port-mid: #1d4a52;       /* 卡片顶部受光 */
+  --port-hi: #2a6468;        /* 高亮块 / 选中态 */
+  --port-line: #3f6b70;      /* 分割线 */
+  --port-edge: #527074;      /* 卡片描边 */
+
+  /* 木纹（牌桌、大厅主视觉等需要暖色的局部） */
+  --wood-deep: #2e1c10;
+  --wood-dark: #3a2416;
+  --wood-base: #482e1d;
+  --wood-mid: #523420;
+  --wood-light: #6f4628;
+  --wood-hi: #a56e27;
+
+  /* 文字 */
+  --text-cream: #fff3c4;
+  --text-gold: #e8c88a;
+  --text-gold-dim: #b8925a;
+  --text-dark: #281203;
+  --text-on-wood: #f5e3c0;
+  --text-on-port: #ccebe6;   /* 深青底上的正文 */
+  --text-on-port-dim: #9dc4bf; /* 深青底上的次要说明 */
+
+  /* 金色强调（边框、按钮、标题） */
+  --gold-bright: #fee181;
+  --gold-main: #f7b334;
+  --gold-deep: #c3852b;
+  --gold-edge: #d4af37;      /* HUD 同款金边 */
+
+  /* 语义色 */
+  --status-ok: #6fbf73;
+  --status-warn: #f7b334;
+  --status-danger: #e5484d;
+
+  /* 尺寸 */
+  --radius-sm: 8rpx;
+  --radius-md: 16rpx;
+  --radius-lg: 24rpx;
+  --radius-pill: 999rpx;
+
+  --gap-xs: 8rpx;
+  --gap-sm: 16rpx;
+  --gap-md: 24rpx;
+  --gap-lg: 32rpx;
+
+  background-color: var(--port-deep);
+  color: var(--text-on-wood);
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  font-size: 28rpx;
+  line-height: 1.5;
+  box-sizing: border-box;
+  -webkit-font-smoothing: antialiased;
+}
+
+view,
+text,
+image,
+scroll-view,
+button,
+input {
+  box-sizing: border-box;
+}
+
+/* 注意：这里不要加 will-change: transform。
+   小程序 WebView 下它会把 <image> 提升为独立合成层，部分机型/渲染模式下整个图层会丢失，
+   表现为所有 <image> 空白而 CSS background-image 正常（曾在大厅页实际出现过）。 */
+image {
+  display: block;
+}
+
+/* 通用文字 */
+.title-lg {
+  font-size: 40rpx;
+  font-weight: 600;
+  color: var(--text-cream);
+}
+
+.title-md {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: var(--text-cream);
+}
+
+.title-sm {
+  font-size: 28rpx;
+  font-weight: 500;
+  color: var(--text-gold);
+}
+
+.text-muted {
+  font-size: 24rpx;
+  color: var(--text-gold-dim);
+}
+
+/* 金色描边文字（仿美术稿的立体金字） */
+.text-gold-stroke {
+  color: var(--text-cream);
+  font-weight: 600;
+  text-shadow:
+    0 2rpx 0 var(--gold-deep),
+    0 -1rpx 0 rgba(0, 0, 0, 0.35),
+    2rpx 2rpx 4rpx rgba(0, 0, 0, 0.45);
+}
+
+/* ============ 统一材质：深青底 + 金边浮雕 ============
+   取自对局 HUD 的 stagecard，三个主页面共用同一套层次：
+   竖向木纹肌理 + 顶部受光 + 金边 + 内高光 + 外投影。
+   只要换皮就改这里，不要在页面里重复写。 */
+
+/* 页面底色：大厅 / 好友约局 / 对局 共用 */
+.port-page {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.018) 0,
+      rgba(255, 255, 255, 0.018) 2rpx,
+      rgba(0, 0, 0, 0.03) 2rpx,
+      rgba(0, 0, 0, 0.03) 10rpx
+    ),
+    linear-gradient(180deg, var(--port-mid) 0%, var(--port-base) 42%, var(--port-deep) 100%);
+}
+
+/* 主卡片：金边 + 浮雕（对局 HUD 同款） */
+.port-card {
+  position: relative;
+  border-radius: var(--radius-lg);
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0) 42%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.03) 0,
+      rgba(255, 255, 255, 0.03) 2rpx,
+      rgba(0, 0, 0, 0.045) 2rpx,
+      rgba(0, 0, 0, 0.045) 10rpx
+    ),
+    linear-gradient(180deg, var(--port-hi) 0%, var(--port-mid) 52%, var(--port-dark) 100%);
+  border: 3rpx solid var(--gold-edge);
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 243, 196, 0.32),
+    inset 0 -4rpx 8rpx rgba(0, 0, 0, 0.32),
+    0 6rpx 16rpx rgba(0, 0, 0, 0.5);
+  overflow: hidden;
+}
+
+/* 次级卡片：无金边的内嵌块（列表行、输入区） */
+.port-inset {
+  border-radius: var(--radius-md);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.22) 0%, rgba(0, 0, 0, 0.12) 100%);
+  border: 2rpx solid var(--port-line);
+  box-shadow: inset 0 2rpx 6rpx rgba(0, 0, 0, 0.35);
+}
+
+/* 卡片标题 / 说明文字，统一到深青底上的可读色 */
+.port-card__title {
+  display: block;
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--text-cream);
+  text-shadow: 0 2rpx 3rpx rgba(0, 0, 0, 0.45);
+}
+
+.port-card__note {
+  display: block;
+  margin-top: 8rpx;
+  font-size: 24rpx;
+  line-height: 1.6;
+  color: var(--text-on-port-dim);
+}
+
+/* 金色分隔线，与 HUD 底部金线同款 */
+.port-rule {
+  height: 3rpx;
+  background: linear-gradient(90deg, transparent 0%, var(--gold-deep) 22%, var(--gold-bright) 50%, var(--gold-deep) 78%, transparent 100%);
+  opacity: 0.75;
+}
+
+/* 木纹面板（牌桌等需要暖色质感的局部保留） */
+.wood-card {
+  position: relative;
+  border-radius: var(--radius-lg);
+  background-color: var(--wood-base);
+  background-image: url('/assets/common/bg_wood.jpg');
+  background-size: 100% 100%;
+  border: 2rpx solid rgba(247, 179, 52, 0.28);
+  box-shadow: 0 8rpx 24rpx rgba(0, 0, 0, 0.35);
+  overflow: hidden;
+}
+
+/* 金色按钮 */
+.btn-gold {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 88rpx;
+  padding: 0 40rpx;
+  border-radius: var(--radius-pill);
+  background: linear-gradient(180deg, #ffd66b 0%, #f7b334 52%, #d98e1f 100%);
+  color: #3a2208;
+  font-size: 30rpx;
+  font-weight: 600;
+  border: 2rpx solid #ffe9a8;
+  box-shadow:
+    0 6rpx 0 #8f5a12,
+    0 10rpx 20rpx rgba(0, 0, 0, 0.4);
+}
+
+.btn-gold:active {
+  transform: translateY(4rpx);
+  box-shadow:
+    0 2rpx 0 #8f5a12,
+    0 4rpx 10rpx rgba(0, 0, 0, 0.4);
+}
+
+/* 次级按钮 */
+.btn-ghost {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 80rpx;
+  padding: 0 32rpx;
+  border-radius: var(--radius-pill);
+  background: rgba(0, 0, 0, 0.28);
+  color: var(--text-gold);
+  font-size: 28rpx;
+  border: 2rpx solid rgba(232, 200, 138, 0.45);
+}
+
+/* 通用列表行 */
+.row {
+  display: flex;
+  align-items: center;
+}
+
+.row-between {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+/* 分割线 */
+.divider {
+  height: 2rpx;
+  background: linear-gradient(
+    90deg,
+    rgba(232, 200, 138, 0) 0%,
+    rgba(232, 200, 138, 0.3) 20%,
+    rgba(232, 200, 138, 0.3) 80%,
+    rgba(232, 200, 138, 0) 100%
+  );
+}
+
+/* ============ 布局常量（CSS 变量统一管理）============
+   改导航栏高度只需改这里一处，页面与 tabBar 组件都从这里取。 */
+page {
+  /* 底部导航栏内容区高度（不含安全区）。
+     ⚠️ 改 custom-tab-bar/index.wxss 的 .tab-bar__list 高度时必须同步改这里，
+     否则各页面底部会多留一截空白（曾因此多出 11px）。
+     当前：列表 112rpx + 底部 padding 10rpx = 122rpx。 */
+  --nav-h: 122rpx;
+  /* 安全区由系统注入，env() 在小程序里可用 */
+  --safe-b: env(safe-area-inset-bottom, 0px);
+}
+
+/* 页面容器：给底部 tabBar 预留空间 */
+.page-body {
+  min-height: 100vh;
+  padding-bottom: calc(var(--nav-h) + var(--safe-b));
+}
+
+/* 隐藏滚动条 */
+::-webkit-scrollbar {
+  display: none;
+  width: 0;
+  height: 0;
+}

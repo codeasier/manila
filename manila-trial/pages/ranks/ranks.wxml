@@ -1,0 +1,63 @@
+<view class="page">
+  <nav-bar title="排行榜" subtitle="按单局最高财富排名" />
+
+  <scroll-view class="body" scroll-y enable-flex>
+
+    <!-- 我的成绩 -->
+    <view class="me">
+      <image class="me__avatar" src="{{me.avatar}}" mode="aspectFill" />
+      <view class="me__main">
+        <text class="me__name">{{me.name}}</text>
+        <view class="me__lv">
+          <view class="lv-chip"><text class="lv-chip__text">Lv.{{me.level}}</text></view>
+          <text class="me__rank">累计最佳财富</text>
+        </view>
+      </view>
+      <view class="me__wealth">
+        <text class="me__wealth-num">{{me.wealth}}</text>
+        <text class="me__wealth-unit">比索</text>
+      </view>
+    </view>
+
+    <view style="display:flex;justify-content:space-around;color:#ffe9b1;background:#143f47;border-radius:16rpx;margin:16rpx 0"><text wx:for="{{filters}}" wx:key="key" style="padding:22rpx 10rpx;font-size:26rpx;color:{{mode===item.key?'#ffce65':'#e7f4f4'}}" bindtap="filterBoard" data-key="{{item.key}}">{{mode===item.key?'• ':''}}{{item.label}}</text></view>
+    <view wx:if="{{hasBoard}}" class="board">
+      <view class="board__head">
+        <text class="board__th board__th--rank">名次</text>
+        <text class="board__th">我的对局</text>
+        <text class="board__th board__th--wealth">最高财富</text>
+      </view>
+      <view
+        wx:for="{{board}}"
+        wx:key="id"
+        class="row {{item.isMe ? 'is-me' : ''}} {{item.rank <= 3 ? 'is-top' : ''}}"
+      >
+        <view class="row__rank">
+          <view class="row__badge row__badge--{{item.rank}}">
+            <text class="row__badge-text">{{item.rank}}</text>
+          </view>
+        </view>
+        <view class="row__player">
+          <image class="row__avatar" src="{{item.avatar}}" mode="aspectFill" />
+          <view class="row__info">
+            <text class="row__name">{{item.name}}</text>
+            <text class="row__lv">{{item.detail}}</text>
+          </view>
+        </view>
+        <text class="row__wealth">{{item.wealth}}</text>
+      </view>
+    </view>
+
+    <empty-state
+      wx:else
+      icon="/assets/nav/icon_5.png"
+      text="榜单还没有成绩"
+      hint="完成一局对战后，你的最高财富会登上排行榜"
+      buttonText="去开一局"
+      bind:action="onGoPlay"
+    />
+
+    <view class="notice">
+      <text class="notice__text">当前为本机排行榜，仅统计本设备的对局记录。联机排行榜需接入后端服务后开放。</text>
+    </view>
+  </scroll-view>
+</view>

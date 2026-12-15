@@ -1,0 +1,58 @@
+{
+  "pages": [
+    "pages/lobby/lobby",
+    "pages/rules/rules",
+    "pages/history/history",
+    "pages/collections/collections",
+    "pages/ranks/ranks",
+    "pages/settings/settings",
+    "pages/setup/setup",
+    "pages/room/room",
+    "pages/game/game"
+  ],
+  "window": {
+    "navigationStyle": "custom",
+    "navigationBarTitleText": "马尼拉",
+    "navigationBarBackgroundColor": "#4a2e1c",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#3a2416",
+    "backgroundTextStyle": "dark",
+    "enablePullDownRefresh": false
+  },
+  "tabBar": {
+    "custom": true,
+    "color": "#b8925a",
+    "selectedColor": "#fff3c4",
+    "backgroundColor": "#482b1a",
+    "borderStyle": "black",
+    "list": [
+      {
+        "pagePath": "pages/lobby/lobby",
+        "text": "大厅"
+      },
+      {
+        "pagePath": "pages/rules/rules",
+        "text": "规则"
+      },
+      {
+        "pagePath": "pages/history/history",
+        "text": "战绩"
+      },
+      {
+        "pagePath": "pages/collections/collections",
+        "text": "收藏"
+      },
+      {
+        "pagePath": "pages/ranks/ranks",
+        "text": "排行榜"
+      },
+      {
+        "pagePath": "pages/settings/settings",
+        "text": "设置"
+      }
+    ]
+  },
+  "style": "v2",
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

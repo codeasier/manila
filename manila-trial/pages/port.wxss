@@ -1,0 +1,164 @@
+/* 好友约局 / 单人练习 共用样式
+   ⚠️ 材质与配色一律走 app.wxss 的 --port-* 令牌与 .port-card / .port-inset，
+   不再各写一套深青蓝（历史上这里独立写过 #154955/#092630，与大厅和牌桌脱节）。
+   本文件只负责这两个页面的版式，不定义新的色值。 */
+
+.room,
+.setup {
+  background:
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.018) 0,
+      rgba(255, 255, 255, 0.018) 2rpx,
+      rgba(0, 0, 0, 0.03) 2rpx,
+      rgba(0, 0, 0, 0.03) 10rpx
+    ),
+    linear-gradient(180deg, var(--port-mid) 0%, var(--port-base) 42%, var(--port-deep) 100%);
+}
+
+/* 顶部说明条：图标 + 标题 + 副标题 */
+.port-banner {
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding: 22rpx 26rpx;
+  margin-bottom: 18rpx;
+  color: var(--text-on-port-dim);
+  font-size: 25rpx;
+}
+
+.port-banner image,
+.center .port-icon {
+  width: 128rpx;
+  height: 128rpx;
+}
+
+.port-heading {
+  display: block;
+  margin-bottom: 8rpx;
+  font-size: 42rpx;
+  font-weight: bold;
+  color: var(--text-cream);
+  text-shadow: 0 3rpx 6rpx rgba(0, 0, 0, 0.5);
+}
+
+/* 卡片：与对局 HUD 同款金边浮雕 */
+.body .block.wood-card {
+  background:
+    linear-gradient(180deg, rgba(255, 255, 255, 0.12) 0%, rgba(255, 255, 255, 0) 42%),
+    repeating-linear-gradient(
+      90deg,
+      rgba(255, 255, 255, 0.03) 0,
+      rgba(255, 255, 255, 0.03) 2rpx,
+      rgba(0, 0, 0, 0.045) 2rpx,
+      rgba(0, 0, 0, 0.045) 10rpx
+    ),
+    linear-gradient(180deg, var(--port-hi) 0%, var(--port-mid) 52%, var(--port-dark) 100%);
+  border: 3rpx solid var(--gold-edge);
+  border-radius: var(--radius-lg);
+  padding: 28rpx;
+  box-shadow:
+    inset 0 0 0 1rpx rgba(255, 243, 196, 0.32),
+    inset 0 -4rpx 8rpx rgba(0, 0, 0, 0.32),
+    0 6rpx 16rpx rgba(0, 0, 0, 0.5);
+}
+
+/* 选项按钮 */
+.body .opts {
+  display: flex;
+  flex-direction: row;
+  gap: 14rpx;
+  margin: 20rpx 0;
+}
+
+.body .opts .opt {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 1;
+  min-width: 0;
+  min-height: 92rpx;
+  padding: 10rpx 0;
+  border-radius: var(--radius-md);
+  color: var(--text-on-port);
+  font-size: 29rpx;
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.24) 0%, rgba(0, 0, 0, 0.14) 100%);
+  border: 2rpx solid var(--port-line);
+  box-shadow: inset 0 2rpx 6rpx rgba(0, 0, 0, 0.35);
+}
+
+.body .opts .opt.is-on {
+  background: linear-gradient(180deg, #ffdf96 0%, #edb55b 100%);
+  color: #45250e;
+  font-weight: bold;
+  border-color: var(--gold-bright);
+  box-shadow: 0 5rpx 0 #976029, 0 8rpx 16rpx rgba(0, 0, 0, 0.4);
+}
+
+.body .opts .opt .opt__v {
+  color: inherit;
+  text-shadow: none;
+  font-size: 30rpx;
+}
+
+.body .block .block__title {
+  color: var(--text-cream);
+  text-shadow: 0 2rpx 3rpx rgba(0, 0, 0, 0.45);
+}
+
+.body .block .block__note,
+.body .selection {
+  display: block;
+  color: var(--text-on-port-dim);
+  font-size: 25rpx;
+  line-height: 1.6;
+}
+
+.body .selection {
+  margin: 16rpx 0;
+}
+
+/* 邀请按钮：与金色主按钮同一套，不再用青绿独立色 */
+.body .invite {
+  background: linear-gradient(180deg, #ffd66b 0%, #f7b334 52%, #d98e1f 100%);
+  color: #3a2208;
+  font-weight: 600;
+  border: 2rpx solid #ffe9a8;
+  border-radius: var(--radius-md);
+  font-size: 29rpx;
+  line-height: 3;
+  margin-top: 18rpx;
+  box-shadow: 0 5rpx 0 #8f5a12, 0 8rpx 16rpx rgba(0, 0, 0, 0.4);
+}
+
+/* 房间号输入框：内嵌凹槽，不是亮色块 */
+.body .code-input {
+  height: 100rpx;
+  color: var(--gold-bright);
+  background: linear-gradient(180deg, rgba(0, 0, 0, 0.34) 0%, rgba(0, 0, 0, 0.2) 100%);
+  border: 2rpx solid var(--port-line);
+  border-radius: var(--radius-md);
+  text-align: center;
+  box-shadow: inset 0 3rpx 8rpx rgba(0, 0, 0, 0.45);
+}
+
+.body .member__name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.body .body__pad {
+  height: calc(48rpx + env(safe-area-inset-bottom));
+}
+
+@media (max-height: 660px) {
+  .port-banner {
+    padding: 6rpx 16rpx;
+  }
+  .port-banner image {
+    width: 80rpx;
+    height: 80rpx;
+  }
+}
