@@ -899,6 +899,9 @@ const HANDLERS = {
     if (cur.pirate === 'captain' && vs.pirateSeats.mate !== null) {
       vs.pirateSeats.captain = vs.pirateSeats.mate;
       vs.pirateSeats.mate = null;
+      // 副手接着登船时，应腾出升任后的船长席。
+      const next = vs.boardQueue[vs.boardPos + 1];
+      if (next && next.pirate === 'mate') next.pirate = 'captain';
       if (!state.config.pirateSeatReopenAfterBoard) {
         // 升任后空出的副手位不再接受放置
         vs.pirateClosed.mate = true;

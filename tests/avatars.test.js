@@ -130,6 +130,23 @@ ok('摆船阶段：页头同样有持股/现金摘要，选项带舱位占用（
 
 console.log('三、海盗登船船满时能选中 0 号船并踢人');
 
+ok('船长和副手连续登同一满船：直接展示合法目标，保护船长并腾空海盗船', () => {
+  const g = pirateFullGame();
+  g.vs.pirateSeats.mate = 1;
+  g.vs.boardQueue.push({ seat: 1, pirate: 'mate' });
+  const board = { type: 'PIRATE_BOARD', lane: 0, seat: 0, victimSlot: 0 };
+  assert.ok(E.apply(g, board).ok);
+  const ctx = { game: g, turnSeat: 1, isMyTurn: true, me: 1 };
+  const preview = P.buildPanel(baseState, ctx);
+  assert.deepStrictEqual(preview.choiceGroups[1].items.map(i => i.v), ['1', '2']);
+  assert.equal(E.apply(g, { ...board, seat: 1 }).ok, false);
+  const panel = P.buildPanel({ ...baseState, choicePick: { board: '0', eject0: '2' } }, ctx);
+  assert.equal(panel.boardEject.victimSlot, 2);
+  assert.ok(E.apply(g, { ...board, seat: 1, ...panel.boardEject }).ok);
+  assert.ok(g.vs.ships[0].crew.some(c => c.slot === 0 && c.seat === 0 && c.isPirate));
+  assert.deepStrictEqual(g.vs.pirateSeats, { captain: null, mate: null });
+});
+
 ok('选 0 号航线：picked 必须命中（原 String(lane) === pick 恒假）', () => {
   const g = pirateFullGame();
   const state = Object.assign({}, baseState, { choicePick: { board: '0' } });
