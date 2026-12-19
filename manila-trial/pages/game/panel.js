@@ -146,6 +146,16 @@ function buildPanel(state, ctx) {
   return p;
 }
 
+// 仅对引擎允许的付款预估自动抵押，不改变玩家资产。
+function paymentPreview(cash, price, when) {
+  const count = Math.ceil(Math.max(0, price - cash) / R.LOAN.borrow);
+  const borrowed = count * R.LOAN.borrow;
+  return {
+    when, cash, after: cash + borrowed - price, count,
+    note: count ? `自动抵押 ${count} 张，借入 ${borrowed}₱ · 每张赎回 ${R.LOAN.redeem}₱` : '现金足够，无需抵押'
+  };
+}
+
 function buildPanelRaw(state, ctx) {
   const g = ctx.game;
   const vs = g.vs;
@@ -158,6 +168,8 @@ function buildPanelRaw(state, ctx) {
     phaseHint: '',
     // 弹窗页头常驻摘要：我的持股/财富（买股票、摆船、登船等局部决策时不必关弹窗去翻资产）
     holdSummary: '',
+    bidDraft: null,
+    payment: null,
     choiceGroups: [],
     primary: { label: '', sub: '', disabled: true, gold: false, action: '' },
     secondary: null,
@@ -212,12 +224,18 @@ function buildPanelRaw(state, ctx) {
       if (!isMyTurn) return waiting('等待出价');
       const a = vs.auction;
       const cap = E.payable(g, me);
-      const delta = picked(state, 'bid', 1);
+      const legal = d => E.validate(g, { type: 'BID', seat: me, amount: a.currentBid + d }).ok;
+      const draft = picked(state, 'bid', 1);
+      const delta = legal(draft) ? draft : 1;
       const amount = a.currentBid + delta;
+      const enabled = legal(delta);
       p.panelType = 'auction';
-      p.phaseHint = a.currentBid > 0
-        ? `当前最高 ${a.currentBid}（${a.highBidder !== null ? g.players[a.highBidder].name : '—'}）`
-        : '你是首个出价者，底价至少 1 比索';
+      p.phaseHint = `最低 ${a.currentBid + 1}₱ · 可付上限 ${cap}₱`;
+      p.bidDraft = {
+        high: a.currentBid, leader: a.highBidder === null ? '暂无出价' : g.players[a.highBidder].name,
+        amount, delta, less: legal(delta - 1), more: legal(delta + 1)
+      };
+      if (enabled) p.payment = paymentPreview(g.players[me].cash, amount, '若中标');
       p.choiceGroups = [{
         key: 'bid',
         label: '',
@@ -225,16 +243,16 @@ function buildPanelRaw(state, ctx) {
         items: [1, 2, 5].map((dv) => ({
           k: 'bid',
           v: String(dv),
-          label: `+${dv}`,
-          sub: String(a.currentBid + dv),
-          picked: dv === delta,
-          disabled: a.currentBid + dv > cap
+          label: dv === 1 ? '最低价' : `最高 +${dv}`,
+          sub: `${a.currentBid + dv}₱`,
+          picked: enabled && dv === delta,
+          disabled: !legal(dv)
         }))
       }];
       p.primary = {
-        label: `出价 ${amount}`,
-        sub: `可付 ${cap}`,
-        disabled: amount > cap,
+        label: enabled ? `确认出价 ${amount}₱` : '额度不足',
+        sub: enabled ? '' : '无法超过最高价',
+        disabled: !enabled,
         gold: true,
         action: 'bid'
       };
@@ -245,28 +263,33 @@ function buildPanelRaw(state, ctx) {
     case E.PHASE.HM_BUY_SHARE: {
       if (!isMyTurn) return waiting('港务长正在决定是否买股票');
       p.panelType = 'buyShare';
-      p.phaseHint = '限购 1 张';
+      p.phaseHint = `限购 1 张 · 可付上限 ${E.payable(g, me)}₱`;
       const pick = String(picked(state, 'share', ''));
       const opts = R.GOODS_ORDER.map((k) => {
         const price = E.sharePrice(g, k);
         const held = myShareCount(k);
+        const disabled = !E.validate(g, { type: 'BUY_SHARE', seat: me, goods: k }).ok;
         return {
           k: 'share',
           v: k,
           label: R.GOODS[k].name,
           // 价格 · 市场剩余 · 我已持有（后者让玩家选股时不用关弹窗查资产）
-          sub: `${price} · 市场剩${g.market[k]} · 我有${held}张`,
-          picked: k === pick,
-          disabled: g.market[k] <= 0 || E.payable(g, me) < price,
+          price,
+          sub: `${price}₱ · ${g.market[k] <= 0 ? '售罄' : disabled ? '额度不足' : `剩${g.market[k]}`} · 持${held}张`,
+          picked: !disabled && k === pick,
+          disabled,
           // chip 的强调线画在深色底上，肉豆蔻的黑色会看不见，所以用 ink
           color: R.GOODS[k].ink
         };
       });
       p.choiceGroups = [{ key: 'share', label: '买股票', color: '', items: opts }];
       const chosen = opts.find((o) => o.picked && !o.disabled);
-      p.primary = chosen
-        ? { label: `买 ${chosen.label}`, sub: `花费 ${chosen.sub.split(' ')[0]}`, disabled: false, gold: true, action: 'buyShare' }
-        : { label: '不买', sub: '', disabled: false, gold: false, action: 'skipShare' };
+      if (chosen) p.payment = paymentPreview(g.players[me].cash, chosen.price, '购入后');
+      p.secondary = { label: '不买', action: 'skipShare' };
+      p.primary = {
+        label: chosen ? `确认买${chosen.label} ${chosen.price}₱` : opts.some(o => !o.disabled) ? '请选择股票' : '无可购股票',
+        sub: '', disabled: !chosen, gold: true, action: 'buyShare'
+      };
       return p;
     }
 
@@ -400,7 +423,8 @@ function buildPanelRaw(state, ctx) {
           && E.validate(g, { type: 'PIRATE_BOARD', seat: me, lane, victimSlot: victims[0].slot }).ok;
         const ok = full ? canEject : E.validate(g, { type: 'PIRATE_BOARD', seat: me, lane }).ok;
         const ejectKey = `eject${lane}`;
-        const victimPick = picked(state, ejectKey, victims.length ? victims[0].slot : null);
+        const requested = picked(state, ejectKey, null);
+        const target = victims.find((c) => c.slot === requested) || victims[0];
         return {
           k: 'board',
           v: String(lane),
@@ -418,7 +442,7 @@ function buildPanelRaw(state, ctx) {
               v: String(c.slot),
               label: g.players[c.seat].name,
               sub: `第 ${c.slot + 1} 舱`,
-              picked: c.slot === victimPick,
+              picked: lane === pickLane && c === target,
               disabled: false
             }))
             : null
@@ -426,16 +450,20 @@ function buildPanelRaw(state, ctx) {
       });
       p.choiceGroups = [{ key: 'board', label: '登船', color: '', items: opts }];
       const chosen = opts.find((o) => o.picked && !o.disabled);
-      if (chosen && chosen.eject) {
-        // 挤人时主按钮要等玩家选好踢谁（默认已选第一位，可直接确认）
-        const victimPick = picked(state, `eject${chosen.v}`, Number(chosen.eject[0].v));
-        const victim = chosen.eject.find((x) => Number(x.v) === victimPick) || chosen.eject[0];
+      const available = opts.filter((o) => !o.disabled);
+      const preview = chosen || (available.length === 1 && available[0]);
+      if (preview && preview.eject) {
+        const protectedCaptain = vs.ships[Number(preview.v)].crew.some((c) => c.isPirate);
         p.choiceGroups.push({
-          key: `eject${chosen.v}`,
-          label: '挤掉谁',
+          key: `eject${preview.v}`,
+          label: protectedCaptain ? '挤掉谁（船长不可替换）' : '挤掉谁',
           color: '',
-          items: chosen.eject
+          items: preview.eject
         });
+      }
+      if (chosen && chosen.eject) {
+        const victim = chosen.eject.find((x) => x.picked);
+        p.secondary = { label: '不登船', action: 'pirateSkip' };
         p.primary = {
           label: `挤掉 ${victim.label} 登船`,
           sub: `${chosen.label} 已满 · 对方帮众归还`,

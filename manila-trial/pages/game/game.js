@@ -25,6 +25,7 @@ const Prof = require('../../utils/profile');
 const RC = require('../../utils/room-config');
 const L = require('./layout');
 const V = require('./board-view');
+const Ledger = require('./voyage-ledger');
 const P = require('./panel');
 const TL = require('./timeline');
 
@@ -34,6 +35,7 @@ Page({
   ...require('./board-touch'),
   data: {
     cameraStyle: '',
+    boardZoom: 'normal',
     placement: null,
     ruleHint: '',
     statusBarHeight: 0,
@@ -53,6 +55,12 @@ Page({
     turnSeat: -1,
     turnName: '',
     isMyTurn: false,
+    playerTip: null,
+    rewardVoyage: null,
+    rewardTarget: '',
+    finalVoyage: null,
+    otherVoyage: null,
+    trackVoyage: null,
     clockLimit: 0, clockLeft: 0, clockMode: 0, autoPlaying: false,
     // 联机房间的规则文案（「30 秒/步」/「不限时」），由 room_state 下发
     turnLimitText: '',
@@ -116,7 +124,7 @@ Page({
     // 操作弹窗（出价 / 买股 / 装货 / 摆船 / 海盗登船 / 劫掠去向）
     opsOpen: false,
     sheetType: '',
-    // 资产弹窗（帮众 / 股票 / 骰子 从底部搬进弹层，把高度还给牌桌）
+    // 资产抽屉
     showAssets: false,
     // 更多菜单（收益估算 / 借款 / 退出）
     showMore: false,
@@ -167,6 +175,7 @@ Page({
     if (loading) {
       try {
         this.game = resume.restore(saved);
+        this.voyageBook = Ledger.restore(saved, 0);
         query = {n:saved.init.playerCount,level:saved.level,seed:saved.init.seed,guide:saved.guided?'1':'0'};
       } catch(err) {
         wx.showModal({title:'无法恢复存档',content:'存档不完整或版本不兼容，原记录已保留。',showCancel:false,success:()=>wx.navigateBack()});
@@ -220,6 +229,11 @@ Page({
     this.autoNext = !!settings.autoNextRound;
     // 动画开关：设置里关掉、或链接带 anim=0（测试用）时不播动画，直接推进
     this.animOn = prefs.rate !== 0 && settings.animation !== false && query.anim !== '0';
+    let reducedMotion = !this.animOn || !!settings.reduceMotion;
+    try {
+      const level = wx.getDeviceInfo ? wx.getDeviceInfo().benchmarkLevel : wx.getSystemInfoSync().benchmarkLevel;
+      if (level > 0 && level <= 10) reducedMotion = true;
+    } catch (_) { /* 旧客户端沿用玩家设置 */ }
     // 震动反馈开关
     this.vibrateOn = settings.vibrate !== false && typeof wx !== 'undefined' && !!wx.vibrateShort;
 
@@ -235,7 +249,8 @@ Page({
       avatars: profile.avatar || profile.avatarData ? { 0: profile.avatar || profile.avatarData } : {},
       levelName: AI.LEVELS[level].name,
       playerCount,
-      rewardMotion: this.animOn,
+      reducedMotion,
+      rewardMotion: !reducedMotion,
       showEV: !online,
       me: this.me,
       online,
@@ -414,7 +429,8 @@ Page({
         this.setData({ meAuto: next, autoPending: false });
         wx.showToast({ title: next ? '已托管，AI 代你操作' : '已收回操作权', icon: 'none' });
         // 收回后如果正轮到自己，立刻开始计时；托管后让其他端接手
-        if (!next) this.syncClock();
+        if (next) this.stopClock();
+        else this.syncClock();
         if (next && this.net) this.net.pulseNow();
       })
       .catch(() => {
@@ -456,14 +472,15 @@ Page({
     // ⚠️ this.game 可能还没建好（联机刚拿到 room_state 之前），此时跳过。
     if (this.game && typeof this.buildTurnClock === 'function') {
       const seat0 = E.currentSeat(this.game);
-      patch.turnClock = this.buildTurnClock(seat0, seat0 === me);
+      patch.turnClock = this.buildTurnClock(seat0, seat0 === me, patch.clockLeft, meAuto);
     }
     this.setData(patch, () => {
       if (this.dead) return;
       // 我的回合：把本地计时器对齐到服务端给的秒数。
       // 不这么做的话，本机计时器会一直按自己起表的时间递减，
       // 网络抖动或切后台回来后就会和服务端算的「还剩几秒」对不上。
-      if (seat === me && !meAuto && typeof patch.clockLeft === 'number') {
+      if (meAuto) return this.stopClock();
+      if (seat === me && typeof patch.clockLeft === 'number') {
         const rest = Math.max(0, patch.clockLeft * 1000 - 400);
         this.stopClock();
         this.clockRest = rest;
@@ -507,8 +524,7 @@ Page({
     if (this.playingEvents) return;
     let applied = 0;
     let animation;
-    // 没有动画事件的动作（出价 / 买股 / 放置 / 登船…）攒起来统一播报，
-    // 否则它们只会出现在底栏日志里 —— 别的玩家做了什么完全看不出来。
+    // 精简播放只攒关键事件，普通操作由日志记录。
     const announced = [];
     const processRow = (row) => {
       if (Number(row.seq) !== this.replayed + 1) return;
@@ -529,14 +545,15 @@ Page({
       }
       try {
         const phase = this.game.phase;
-        const res = E.apply(this.game, act);
+        const res = Ledger.apply(this, act);
         if (!res.ok) return;
         applied += 1;
-        const animate = this.animOn && res.events.some(e => ['ROLL','PLUNDER','ARRIVE','DOCK','PILOT_MOVE','PIRATE_BOARD'].includes(e.type));
+        const important = TL.willAnnounce(res.events);
+        const animate = this.animOn && (important || res.events.some(e => ['ROLL','PLACE'].includes(e.type)));
         if (!restoring && !animate) this.quickSound(res.events);
         if (restoring) return;
         if (animate) animation = {events:res.events, phase};
-        else announced.push(...res.events);
+        else if (important) announced.push(...res.events);
       } catch (e) { return; }
     };
     while (queue.length && !animation) {
@@ -546,17 +563,14 @@ Page({
     if (animation) {
       this.setData({choicePick:{}, cargoPick:[], pilotMoves:[], settleHidden:false});
       this.turnKey = null; // 动画播完后要重新判一次回合归属
-      // 这批里前面几条只有播报的动作（出价 / 放置…）不能因为后面跟着一条
-      // 带动画的就丢掉 —— 先播完它们，再放动画。
-      const run = () => this.playEvents(animation.events, animation.phase);
-      if (announced.length) return this.playAnnounce(announced, run);
-      return run();
+      return this.playEvents(animation.events, animation.phase);
     }
     if (applied) this.setData({choicePick:{}, cargoPick:[], pilotMoves:[], starts:[3,3,3], startsSum:9, settleHidden:false});
     this.resetDisp();
     // 收尾：播报 → 过场 → 渲染 → 推进。播报期间同样锁输入，播完才放行。
     const settle = () => {
       if (this.dead) return;
+      if (!restoring && !this.playingEvents && this.remoteQueue.length) return this.applyRemote([]);
       if (!restoring) this.showTurnCue();
       this.render();
       if (this.game.phase === E.PHASE.GAME_OVER) {
@@ -572,6 +586,7 @@ Page({
 
   chooseClock() {
     if (this.data.online) return;
+    this.onCloseMore();
     const limits = [0,30,60,90,120];
     this.stopClock();
     this.clockChoosing = true;
@@ -650,6 +665,16 @@ Page({
       if (left !== this.data.clockLeft || (badge && (!this.data.turnClock || this.data.turnClock.text !== badge.text))) {
         this.setData(badge ? { clockLeft: left, turnClock: badge } : { clockLeft: left });
       }
+      if (badge && badge.live && !this.data.autoPlaying && left > 0 && left <= 10) {
+        // 心跳校时、前后台切换都会重启 tick，同一步只提示更紧迫的档位。
+        const step = this.data.online ? this.replayed : this.placementStep();
+        const tier = left <= 3 ? 3 : left <= 5 ? 5 : 10;
+        if (step !== this.clockBuzzStep || tier < this.clockBuzzTier || this.clockBuzzTier == null) {
+          this.clockBuzzStep = step;
+          this.clockBuzzTier = tier;
+          this.buzz(tier === 3 ? 'heavy' : tier === 5 ? 'medium' : 'light');
+        }
+      }
       if (left) this.clockTimer = setTimeout(tick,ms-(left-1)*1000);
       else this.clockExpired();
     };
@@ -663,6 +688,7 @@ Page({
     this.audio.show(store.getSettings());
   },
   onHide() {
+    this.closePlayer();
     this.backgrounded = true;
     if (this.clockEnd && this.data.clockLeft > 0) {
       const rest = Math.max(0,this.clockEnd-Date.now());
@@ -791,7 +817,7 @@ Page({
   buzz(kind) {
     if (!this.vibrateOn) return;
     try {
-      wx.vibrateShort({ type: kind === 'heavy' ? 'heavy' : 'light' });
+      wx.vibrateShort({ type: kind === 'heavy' || kind === 'medium' ? kind : 'light', fail() {} });
     } catch (e) {
       this.vibrateOn = false;
     }
@@ -878,7 +904,7 @@ Page({
    *        setData 还没生效时 this.data.clockLeft 还是旧值，读它会让徽标滞后一秒
    * @returns {{text:string, cls:string, live:boolean}}
    */
-  buildTurnClock(turnSeat, isMyTurn, leftOverride) {
+  buildTurnClock(turnSeat, isMyTurn, leftOverride, meAuto = this.data.meAuto) {
     const d = this.data;
     const g = this.game;
     const none = { text: '', cls: '', live: false };
@@ -887,7 +913,7 @@ Page({
     // 不限时：连规则文案都不必占位置
     if (!d.clockLimit) return none;
     // 联机被托管：AI 代打，没有「我的倒计时」
-    if (d.online && d.meAuto) return none;
+    if (d.online && meAuto) return none;
     if (turnSeat < 0) return none;
 
     // 我的回合：播动画/播报期间时钟是停的（syncClock 遇到 busy 会 stopClock），
@@ -938,6 +964,7 @@ Page({
       avatars: this.data.avatars || {},
       avatarBroken: this.avatarBroken || {},
       settleHidden: this.playingEvents || this.data.settleHidden,
+      voyageBook: this.voyageBook,
       rankingHidden: this.playingEvents || this.data.rankingHidden
     };
 
@@ -1001,6 +1028,7 @@ Page({
     const sheetNow = !!patch.sheet && isMyTurn && !this.busy &&
       g.phase !== E.PHASE.PRICE_UP && g.phase !== E.PHASE.GAME_OVER;
     patch.sheetType = patch.sheet ? (patch.panelType || '') : '';
+    const previousSheet = this.sheetKey;
     if (sheetNow) {
       const key = `${g.voyage}:${g.phase}:${me}:${g.vs.stepIndex}:${g.vs.auction ? g.vs.auction.currentBid : 0}:${g.vs.auction ? g.vs.auction.highBidder : -1}`;
       if (this.sheetKey !== key) {
@@ -1015,6 +1043,12 @@ Page({
     }
     // 动画播放中 / 结算层弹出时，操作弹窗要让位（不然两层弹窗叠在一起）
     if (this.playingEvents || patch.settle || patch.ranking) patch.opsOpen = false;
+    // 同一步刷新时保留辅助面板；新决策和结算优先，不改玩家主动收起的状态。
+    if (this.data.showAssets || this.data.showLog || this.data.showLoan || this.data.showMore) {
+      if (patch.settle || patch.ranking || (patch.opsOpen && previousSheet !== this.sheetKey)) {
+        Object.assign(patch, { showAssets: false, showLog: false, showLoan: false, showMore: false });
+      } else patch.opsOpen = false;
+    }
 
     if (patch.boardStyle) this.setData(patch, () => this.fitBoard());
     else this.setData(patch);
@@ -1109,7 +1143,7 @@ Page({
     const manual = this.data.clockLimit && !delegated && E.currentSeat(this.game) === this.me;
 
     const phaseBefore = this.game.phase;
-    const res = E.apply(this.game, act);
+    const res = Ledger.apply(this, act);
     if (!res.ok) {
       this.showRuleHint(res.reason || '这一步不合法');
       this.buzz('heavy');
@@ -1132,10 +1166,8 @@ Page({
     });
 
     if (!this.animOn) this.quickSound(res.events);
-    // 动画关掉了，但「谁做了什么」仍要整屏播报 —— 以前这条分支直接推进，
-    // 别人的操作只会出现在底栏那行小日志里，等于没有提示。
-    // 顺序仍是「先播报、再交给流程」，所以不会和「轮到谁」过场叠在一起。
-    if (!this.animOn || !res.events || !res.events.length) {
+    // 关闭动画后只保留关键横幅；普通动作直接交回流程。
+    if (!this.animOn || !(res.events || []).some(ev => !TL.PRIVATE_TYPES.includes(ev.type))) {
       this.resetDisp();
       // ⚠️ 播完必须补上「过场 + pump」。playAnnounce 不传 done 时播完什么都不做，
       // 以前这里直接 return —— 动画一关，每一步操作播报完就没人推进牌局了
@@ -1274,14 +1306,17 @@ Page({
     if (this.turnKey === key) return false;
     this.turnKey = key;
 
-    const mine = seat === this.me;
+    if (seat !== this.me) {
+      this.disp.turnCue = null;
+      return false;
+    }
     const d = this.disp;
     d.seq += 1;
     d.turnCue = {
       key: d.seq,
       who: g.players[seat].name,
       what: P.PHASE_NAMES[g.phase] || '',
-      mine
+      mine: true
     };
     this.render();
     const key2 = d.seq;
@@ -1292,7 +1327,7 @@ Page({
         this.render();
       }
     }, TL.T.turnCue / (this.playRate || 1));
-    if (mine) this.buzz('heavy');
+    this.buzz('heavy');
     return true;
   },
 
@@ -1303,7 +1338,7 @@ Page({
   quickSound(events) {
     if (!this.audio) return;
     const cues = require('../../utils/port-audio').cues;
-    const event = (events || []).find(e => cues[e.type]);
+    const event = (events || []).find(e => !TL.PRIVATE_TYPES.includes(e.type) && cues[e.type]);
     if (event) this.audio.cue(event.type);
   },
 
@@ -1342,9 +1377,8 @@ Page({
     plan.steps.forEach((s) => {
       handles.push(this.later(() => {
         if (this.finishAnimation !== finish) return;
-        s.fn();
-        // 每步播完清掉资产闪烁，避免长时间发亮
         plan.clearSeats();
+        s.fn();
         this.render();
       }, s.t / (this.playRate || 1)));
     });
@@ -1356,11 +1390,7 @@ Page({
   },
 
   /**
-   * 只播报、不放动画：整屏说清「谁做了什么」，播完再交还流程。
-   *
-   * 用于「动画关掉」与「联机重放一条没有动画事件的动作」两种场景 ——
-   * 这两种场景以前都是静默 render，别人的操作只在底栏日志里闪一行小字。
-   * 播报期间同样锁输入（busy），避免玩家在播报上误触。
+   * 精简播放关键横幅，结束或跳过均只交还一次流程。
    *
    * @param {object[]} events 引擎事件
    * @param {function} [done] 播完后的回调（省略则什么都不做）
@@ -1408,6 +1438,19 @@ Page({
     const k = ds.k;
     const v = ds.v;
     const pick = Object.assign({}, this.data.choicePick);
+
+    if (k === 'bid' || k === 'bidStep') {
+      const bid = this.data.bidDraft;
+      if (!bid || !this.data.isMyTurn || this.game.phase !== E.PHASE.AUCTION ||
+          bid.high !== this.game.vs.auction.currentBid) return;
+      const delta = k === 'bidStep' ? bid.delta + Number(v) : Number(v);
+      if (!E.validate(this.game, { type: 'BID', seat: this.me, amount: bid.high + delta }).ok) return;
+      pick.bid = delta;
+      this.setData({ choicePick: pick });
+      this.render();
+      return;
+    }
+    if (k === 'share' && !E.validate(this.game, { type: 'BUY_SHARE', seat: this.me, goods: v }).ok) return;
 
     if (k === 'cargo') {
       // 装货是多选，最多 3 种
@@ -1465,6 +1508,8 @@ Page({
       return;
     }
 
+    // 单艘满船时可直接点帮众，同时选中对应航线。
+    if (/^eject\d+$/.test(k)) pick.board = k.slice(5);
     pick[k] = v;
     this.setData({ choicePick: pick });
     this.render();
@@ -1489,23 +1534,14 @@ Page({
     this.runAction(s.action);
   },
 
-  /** 资产区的「摇骰子」按钮：只在轮到玩家掷骰时生效，否则提示 */
-  onRollTap() {
-    if (this.busy) return;
-    if (this.data.primary.action !== 'roll' || this.data.primary.disabled) {
-      this.showRuleHint('还没轮到掷骰');
-      return;
-    }
-    this.buzz('light');
-    this.runAction('roll');
-  },
-
   runAction(a) {
     const g = this.game;
     const vs = g.vs;
     switch (a) {
       case 'bid': {
-        const amount = vs.auction.currentBid + P.picked(this.data, 'bid', 1);
+        const bid = this.data.bidDraft;
+        if (!bid || this.data.primary.disabled || bid.high !== vs.auction.currentBid) return;
+        const amount = bid.amount;
         return this.commit({ type: 'BID', seat: this.me, amount });
       }
       case 'passAuction':
@@ -1634,14 +1670,10 @@ Page({
       case 'pilot': name = R.PILOT[spot.key].name; break;
       default: name = (spot.kind === 'harbor' ? '港口 ' : '船坞 ') + spot.key;
     }
-    const player = this.game.players[this.me];
-    let fee = `支付 ${cost} 比索`;
-    if (spot.kind === 'insurance') fee = `预收 ${R.INSURANCE.advance} 比索 · 承担赔付`;
-    else if (player.cash < cost) {
-      fee = player.shares.some(s => !s.mortgaged) ? `自动抵押 · ${fee}` : '盲乘客 · 免费上船';
-    }
+    const preview = require('./placement-preview');
+    const { fee, hint } = preview(this.game.players[this.me], this.game.vs, spot, cost);
     this.buzz('light');
-    this.setData({ ruleHint: '', placement: { id, spot, name, fee, step: this.placementStep() } });
+    this.setData({ ruleHint: '', placement: { id, spot, name, fee, hint, step: this.placementStep() } });
   },
 
   onNextVoyage() {
@@ -1687,7 +1719,7 @@ Page({
     if (this.dead) return;
     if (this.busy || !this.data.sheetType || !this.data.isMyTurn) return;
     this.sheetDismissed = false;
-    this.setData({ opsOpen: true, showMore: false, showAssets: false });
+    this.setData({ opsOpen: true, showMore: false, showAssets: false, showLog: false, showLoan: false });
     this.buzz('light');
   },
 
@@ -1698,29 +1730,34 @@ Page({
     this.setData({ opsOpen: false });
   },
 
+  toggleInfoPanel(name) {
+    const d = this.data;
+    if (this.dead || d.settle || d.ranking) return;
+    const opening = !d[name];
+    const opsOpen = !opening && !!this.sheetKey && !this.sheetDismissed &&
+      !!d.sheetType && d.isMyTurn && !this.busy && !this.playingEvents;
+    this.setData({ showAssets: false, showMore: false, showLog: false, showLoan: false,
+      [name]: opening, opsOpen });
+  },
+
   onToggleAssets() {
-    if (this.dead) return;
-    this.setData({ showAssets: !this.data.showAssets, showMore: false, opsOpen: false });
+    this.toggleInfoPanel('showAssets');
   },
 
   onCloseAssets() {
-    if (this.dead) return;
-    this.setData({ showAssets: false });
+    if (this.data.showAssets) this.onToggleAssets();
   },
 
   onToggleMore() {
-    if (this.dead) return;
-    this.setData({ showMore: !this.data.showMore, showAssets: false, opsOpen: false });
+    this.toggleInfoPanel('showMore');
   },
 
   onCloseMore() {
-    if (this.dead) return;
-    this.setData({ showMore: false });
+    if (this.data.showMore) this.onToggleMore();
   },
 
   onToggleLoan() {
-    // 借款面板改为「更多」菜单里的入口：先关菜单再开面板
-    this.setData({ showLoan: !this.data.showLoan, showMore: false });
+    this.toggleInfoPanel('showLoan');
   },
 
   noop() {},
@@ -1746,7 +1783,27 @@ Page({
   // -------------------------------------------------------------------------
 
   onToggleLog() {
-    this.setData({ showLog: !this.data.showLog });
+    this.toggleInfoPanel('showLog');
+  },
+
+  toggleLedger(e) {
+    const key = e.currentTarget.dataset.section;
+    if (['otherVoyage', 'trackVoyage', 'finalVoyage'].includes(key)) {
+      this.setData({ [key]: this.data[key] === this.game.voyage ? 0 : this.game.voyage });
+    }
+  },
+
+  locateReward(e) {
+    const target = e.currentTarget.dataset.target;
+    if (!target || !this.data.settle) return;
+    this.resetCamera();
+    this.setData({ rewardTarget: target, rewardVoyage: this.game.voyage, settleHidden: true, rankingHidden: !!this.data.ranking });
+    this.render();
+  },
+
+  returnLedger() {
+    this.setData({ rewardTarget: '', settleHidden: false, rankingHidden: false });
+    this.render();
   },
 
   onHideSettle() {
@@ -1755,7 +1812,7 @@ Page({
   },
 
   onHideRanking() {
-    this.setData({ rankingHidden: true });
+    this.setData({ rankingHidden: true, settleHidden: true });
     this.render();
   },
 
@@ -1805,7 +1862,7 @@ Page({
   onGameOver() {
     if (this.recorded) return;
     this.recorded = true;
-    this.setData({ rankingHidden: false });
+    this.setData({ rankingHidden: false, settleHidden: false, rewardTarget: '' });
     const rk = E.rankPlayers(this.game);
     const mine = rk.find((r) => r.seat === this.me) || rk[0];
     const rank = mine.rank;
@@ -1874,10 +1931,18 @@ Page({
   },
 
   showPlayer(e) {
-    const s=this.data.seats[e.currentTarget.dataset.index];
-    if (!s) return;
-    const kind=s.isMe?'我':(!this.data.online || s.seat>=this.humanCount)?'AI':'好友';
-    wx.showModal({title:s.name+' · '+kind,showCancel:false,content:`${s.seat+1} 号座位${s.isTurn?' · 正在行动':''}\n现金 ${s.cash} ₱ · 可用帮众 ${s.accomplices}\n持股 ${s.shareCount} 张 · 已抵押 ${s.mortgagedCount} 张`});
+    const index = Number(e.currentTarget.dataset.index);
+    const { seats, playerTip } = this.data;
+    const s = seats[index];
+    if (!s || (playerTip && playerTip.seat === s.seat)) return this.closePlayer();
+    const kind = s.isMe ? '我' : (!this.data.online || s.seat >= this.humanCount ? 'AI' : '好友');
+    // 首尾向屏内展开，中间座位按比例移动。
+    const anchor = 100 * index / Math.max(1, seats.length - 1);
+    this.setData({ playerTip: { seat: s.seat, kind, anchor } });
+  },
+
+  closePlayer() {
+    if (this.data.playerTip) this.setData({ playerTip: null });
   },
 
   onBackLobby() {

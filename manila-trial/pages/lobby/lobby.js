@@ -1,6 +1,6 @@
 /**
  * 大厅页
- * 布局按参考图 941x1672 的视觉层级还原：Header → 品牌区 → 模式卡 → 公告条 → 底部导航
+ * 海港 → 可恢复对局 → 新局与工具 → 底部导航
  */
 
 const store = require('../../utils/store');
@@ -24,8 +24,9 @@ Page({
     coinsNegative: false,
     // 模式卡（快速匹配已按素材说明移除）
     cards: [
-      { key: 'room', title: '好友对战', icon: '/assets/lobby/icon_room.png', primary: true },
-      { key: 'ai', title: '人机对战', icon: '/assets/lobby/icon_ai.png' },
+      { key: 'room', title: '好友对战', icon: '/assets/lobby/icon_room.png' },
+      { key: 'ai', title: '人机新局', icon: '/assets/lobby/icon_ai.png' },
+      { key: 'rules', title: '规则速查', icon: '/assets/nav/icon_2.png' },
       { key: 'ranked', title: '排行榜', icon: '/assets/lobby/icon_ranked.png' }
     ]
   },
@@ -84,7 +85,7 @@ Page({
 
   refreshPractice() {
     const info=require('../../utils/resume').preview();
-    this.setData({practiceSave:info ? {summary:info.summary,time:info.time}:null});
+    this.setData({practiceSave:info ? {summary:info.summary,time:info.time}:null}, () => this.fitWater());
   },
   managePractice() {
     const resume=require('../../utils/resume');
@@ -103,16 +104,20 @@ Page({
     }});
   },
   onShow() {
-    this.refreshPractice();
     this.syncTabBar();
     const uid=wx.getStorageSync('roomWeChatUid');
-    this.setData({recentRoom:uid && wx.getStorageSync('recentRoom:'+uid) || ''});
+    const code = uid && wx.getStorageSync('recentRoom:'+uid);
+    this.setData({recentRoom: /^[0-9a-f]{6}$/i.test(code || '') ? String(code) : ''});
+    this.refreshPractice();
     this.setData({ portMotion: store.getSettings().animation !== false });
     this.refreshProfile();
   },
 
   onReady() { this.fitWater(); },
-  onResize() { this.fitWater(); },
+  onResize({size}) {
+    this.setData({capsuleInset:this.computeCapsuleInset(size),
+      capsuleMid:this.computeCapsuleMid(this.data)}, () => this.fitWater());
+  },
   fitWater() {
     if (!wx.createSelectorQuery) return;
     wx.createSelectorQuery().in(this).select('.hero').boundingClientRect(rect => {
@@ -140,7 +145,7 @@ Page({
     this.setData({
       profile: p,
       // 金币可为负：负数走「−1,240」的写法，不要吞掉符号
-      coinsText: (coins < 0 ? '−' : '') + this.formatNumber(coins),
+      coinsText: (coins < 0 ? '−' : '') + this.formatNumber(Math.abs(coins)),
       coinsNegative: coins < 0
     });
   },
@@ -157,7 +162,6 @@ Page({
       return;
     }
     if (key === 'ai') {
-      if(this.data.practiceSave) return wx.navigateTo({url:'/pages/game/game?resume=1'});
       wx.navigateTo({ url: '/pages/setup/setup' });
       return;
     }
@@ -173,6 +177,10 @@ Page({
   openBulletin() {
     wx.showModal({ title: '港口公告', showCancel: false, confirmText: '返回大厅',
       content: ANNOUNCEMENTS.join('\n\n') });
+  },
+
+  resumePractice() {
+    if (this.data.practiceSave) wx.navigateTo({url:'/pages/game/game?resume=1'});
   },
 
   resumeRoom() {

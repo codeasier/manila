@@ -52,6 +52,9 @@ Page({
     status: 'waiting',
     playerCountInRoom: 4,
     members: [], // [{ uid, name, seat }]
+    slots: [],
+    pendingNames: '',
+    retrying: false,
     seed: 0,
     mySeat: -1,
     // 房主视角下，AI 补位说明
@@ -60,10 +63,15 @@ Page({
 
   onLoad(query) {
     const app = getApp();
+    const system = app.getSystem();
+    const statusBarHeight = system.statusBarHeight || 0;
+    const menu = wx.getMenuButtonBoundingClientRect && wx.getMenuButtonBoundingClientRect();
     const q = query || {};
     this.resumeNext = q.resume === '1' && /^[0-9A-F]{6}$/i.test(q.code || '');
     this.setData({
-      statusBarHeight: app.getSystem().statusBarHeight || 0,
+      statusBarHeight,
+      navHeight: Math.max(48, ((menu && menu.bottom) || 0) - statusBarHeight + 6),
+      navRight: menu && menu.left && system.windowWidth ? system.windowWidth - menu.left + 12 : 122,
       // 从分享链接进来：把房间号填好，登录后直接点「加入」
       joining: !!q.code,
       joinCode: (q.code || '').toUpperCase().slice(0, 6)
@@ -175,7 +183,7 @@ Page({
     const id = this.roomId;
     const member = e.currentTarget.dataset.member;
     const target = this.data.slots.find(s => s.memberId && String(s.memberId) === String(member));
-    if (!id || this.data.busy || (member != null && !target)) return;
+    if (!id || this.data.busy || !this.data.slots.length || (member != null && !target)) return;
     const transfer = action === 'transfer';
     if (transfer && (!target || !target.ready || target.host || !this.data.isHost || this.data.reconnecting)) return;
     const op = transfer ? 'transfer' : target ? 'remove' : this.data.isHost ? 'close' : 'leave';
@@ -203,7 +211,7 @@ Page({
   },
 
   onBack() {
-    if (this.data.stage === 'room') return this.manageRoom({currentTarget:{dataset:{}}});
+    if (this.data.stage === 'room' && this.data.slots.length) return this.manageRoom({currentTarget:{dataset:{}}});
     const pages = getCurrentPages();
     if (pages.length > 1) wx.navigateBack();
     else wx.switchTab({ url: '/pages/lobby/lobby' });
@@ -250,11 +258,11 @@ Page({
     this.setData({ busy: true, error: '' });
     // 时限与托管都是房主在建房时定的，写进 rooms.config 后所有成员一致生效
     const cfg = RC.normalize({ turnSeconds: this.data.turnSeconds, turnAuto: this.data.turnAuto });
-    const { data, error } = await cloud.database.rpc('room_create', {
+    const { data, error } = await Promise.resolve(cloud.database.rpc('room_create', {
       p_name: this.myName(),
       p_player_count: this.data.playerCount,
       p_config: cfg.config
-    });
+    })).catch(error => ({ error }));
     this.setData({ busy: false });
     if (error) {
       this.setData({ error: error.message || '创建房间失败' });
@@ -271,15 +279,20 @@ Page({
     }
     if (this.data.busy) return;
     this.setData({ busy: true, error: '' });
-    const existing = await cloud.database.from('rooms').select('id,code,status,player_count').eq('code', code).maybeSingle();
+    const lookup = cloud.database.from('rooms').select('id,code,status,player_count').eq('code', code);
+    const existing = await Promise.resolve(lookup.maybeSingle()).catch(error => ({error}));
+    if (existing.error) {
+      this.setData({busy:false, error:'查询房间失败，请重试'});
+      return;
+    }
     if (existing.data) {
       this.setData({ busy: false });
       return this.enterRoom(existing.data);
     }
-    const { data, error } = await cloud.database.rpc('room_join', {
+    const { data, error } = await Promise.resolve(cloud.database.rpc('room_join', {
       p_code: code,
       p_name: this.myName()
-    });
+    })).catch(error => ({ error }));
     this.setData({ busy: false });
     if (error) {
       this.setData({ error: error.message || '加入房间失败' });
@@ -293,6 +306,7 @@ Page({
     this.roomId = room.id;
     this.setData({
       stage: 'room', slots: [], members: [], isHost: false, reconnecting: false, botsToFill: 0,
+      retrying: false, pendingNames: '', pendingCount: 0, myReady: false, hostWait: -1, waitForHumans: false,
       roomId: room.id,
       code: room.code,
       status: room.status,
@@ -300,6 +314,12 @@ Page({
       seed: room.seed || 0
     });
     this.refreshRoom();
+  },
+
+  retrySync() {
+    if (this.hidden || !this.roomId || !this.data.reconnecting || this.data.retrying) return;
+    this.setData({retrying:true});
+    return this.refreshRoom();
   },
 
   async refreshRoom() {
@@ -310,7 +330,7 @@ Page({
       await this.loadSeats(ticket);
     } catch (err) {
       if (ticket !== this.pollTicket) return;
-      this.setData({ reconnecting: true });
+      this.setData({ reconnecting: true, retrying: false });
       this.pollTimer = setTimeout(() => this.refreshRoom(), POLL_MS * 2);
     }
   },
@@ -357,6 +377,7 @@ Page({
     // 席位头像：本机用自己存的，其他人从云端资料表按 uid 取（带 6 小时缓存）。
     // 失败直接用首字母兜底，不阻断等待区刷新。
     const profiles = await P.fetchProfiles(list.map((m) => m.uid)).catch(() => ({ map: {} }));
+    if (ticket !== this.pollTicket) return;
     const avatarOf = (uid) => {
       if (uid === myUid) {
         const p = store.getProfile();
@@ -374,29 +395,30 @@ Page({
       return P.displayName(raw, '玩家');
     };
 
+    const slots = Array.from({length: room.player_count}, (_, i) => {
+      const m = list[i];
+      const number = i + 1;
+      if (!m) return { number, empty: true, initial: '+', name: '空位' };
+      const isMe = m.uid === myUid;
+      const host = m.uid === room.host_id;
+      const name = nameOf(m.uid, m.name);
+      return { memberId:m.id, number, name, host, isMe, ready: host || !!m.ready, initial: Array.from(name)[0],
+        avatar: avatarOf(m.uid),
+        role: host ? (isMe ? '房主·我' : '房主') : (isMe ? '我' : '玩家') };
+    });
+    const pending = slots.filter(s => !s.empty && !s.ready);
     this.setData({
       status: room.status,
       playerCountInRoom: room.player_count,
       seed: room.seed || 0,
-      // 等待区显示的规则以服务端 config 为准：加入房间的人也能看到房主选了什么
       turnSeconds: roomCfg.seconds,
       turnAuto: roomCfg.auto,
       turnLabel: RC.label(roomCfg.seconds),
-      reconnecting: false,
-      slots: Array.from({length: room.player_count}, (_, i) => {
-        const m = list[i];
-        const number = i + 1;
-        if (!m) return { number, empty: true, initial: '+', name: '待加入', role: 'AI 补位' };
-        const isMe = m.uid === myUid;
-        const host = m.uid === room.host_id;
-        const name = nameOf(m.uid, m.name);
-        return { memberId:m.id, number, name, host, isMe, ready: host || !!m.ready, initial: Array.from(name)[0],
-          avatar: avatarOf(m.uid),
-          role: host ? (isMe ? '房主·我' : '房主') : (isMe ? '我' : '玩家') };
-      }),
+      reconnecting: false, retrying: false, slots,
+      pendingNames: pending.map(s => `${s.number}号·${s.isMe ? '我' : s.name}`).join('、'),
       hostWait: this.hostDeadline ? Math.max(0, Math.ceil((this.hostDeadline - Date.now()) / 1000)) : -1,
       myReady: !!(mine && mine.ready),
-      pendingCount: list.filter(m => m.uid !== room.host_id && !m.ready).length,
+      pendingCount: pending.length,
       waitForHumans: this.data.isHost && room.host_id === myUid && this.data.waitForHumans,
       isHost: room.host_id === myUid,
       members: list.map((m) => ({
@@ -445,16 +467,16 @@ Page({
     if (!d.isHost || d.pendingCount || d.busy || d.reconnecting || d.status !== 'waiting' || !d.slots.length || this.hidden || !this.roomId) return;
     if (d.waitForHumans && d.botsToFill > 0) return;
     this.setData({ busy: true, error: '' });
-    const { data, error } = await cloud.database.rpc('room_start', {
-      p_room_id: this.roomId
-    });
-    this.setData({ busy: false });
-    if (error) {
-      this.setData({ error: error.message || '开局失败' });
-      return;
+    try {
+      const { error } = await cloud.database.rpc('room_start', { p_room_id: this.roomId });
+      if (error) this.setData({ error: error.message || '开局失败，请重试' });
+      else await this.refreshRoom();
+    } catch (error) {
+      this.setData({error:'开局结果未确认，请同步后重试', reconnecting:true});
+      await this.refreshRoom();
+    } finally {
+      this.setData({ busy: false });
     }
-    // 立刻刷新一次：服务端已排好座位与种子
-    this.refreshRoom();
   },
 
   /**

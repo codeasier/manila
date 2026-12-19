@@ -12,7 +12,7 @@
  * 局限：只是近似渲染，不能替代微信开发者工具与真机。
  *
  * 用法：node tools/preview-board.js [out.html]
- *   SCENARIO=start|place|move|roll|settle|board  N=4  SEED=7
+ *   VERSION=independent|trial SCENARIO=place|picked|ops|announce|assets|log|more|settle  N=4 SEED=7
  *   W=375 H=812   视口尺寸（rpx 按这个宽度换算，量测其它机型必须传）
  *
  * ⚠️ W/H 必须一起传：rpx 是按 WIDTH 烘焙成 px 的，只改 .phone 宽度而不重新烘焙，
@@ -22,14 +22,16 @@
 const fs = require('fs');
 const path = require('path');
 
-const ROOT = path.join(__dirname, '..', 'manila-trial');
+const version = process.env.VERSION || 'independent';
+if (!['independent','trial'].includes(version)) throw Error('VERSION 应为 independent 或 trial');
+const ROOT = path.join(__dirname, '..', 'manila-' + version);
 const OUT = process.argv[2] || path.join(__dirname, '..', 'preview-board.html');
 const WIDTH = Number(process.env.W) || 375;
 const HEIGHT = Number(process.env.H) || 812;
 
 // 素材路径用绝对 file:// 地址，输出到任何目录都能加载。
 // （曾因为输出到 /tmp 时仍写相对路径，截图里的图片全部 404，误判成布局问题。）
-const ROOT_HREF = 'file://' + path.join(__dirname, '..') + '/manila-trial/';
+const ROOT_HREF = require('url').pathToFileURL(ROOT + path.sep).href;
 
 // ---------------------------------------------------------------------------
 // 1) mock 小程序运行时，跑出页面 data
@@ -118,8 +120,13 @@ function advanceTo(predicate, maxSteps) {
 const scenario = process.env.SCENARIO || 'place';
 page.onLoad({ n: process.env.N || '4', level: 'normal', seed: process.env.SEED || '7', anim: '0' });
 
-if (scenario === 'place') {
+if (scenario === 'place' || scenario === 'picked') {
   advanceTo((g) => g.phase === E.PHASE.PLACE && E.currentSeat(g) === 0);
+  if (scenario === 'picked') {
+    const lane = page.data.lanes.find(l => l.legal);
+    page.onSpotTap({ currentTarget: { dataset: { kind: 'cargo', goods: lane.goods } } });
+    if (!page.data.placement) throw Error('未进入放置确认');
+  }
 } else if (scenario === 'move') {
   advanceTo((g) => g.phase === E.PHASE.MOVE && !!g.vs.dice);
 } else if (scenario === 'settle') {
@@ -173,16 +180,15 @@ if (scenario === 'place') {
   page.setData({ choicePick: { board: '0' } });
   page.sheetDismissed = false;
   page.render();
-} else if (scenario === 'assets') {
+} else if (scenario === 'assets' || scenario === 'log') {
   // 资产弹窗：帮众 / 股票 / 骰子
   advanceTo((g) => g.phase === E.PHASE.PLACE && E.currentSeat(g) === 0);
-  page.setData({ showAssets: true });
-  page.render();
+  if (scenario === 'assets') page.onToggleAssets();
+  else page.onToggleLog();
 } else if (scenario === 'more') {
   // 更多菜单：收益估算 / 借款 / 日志 / 退出
   advanceTo((g) => g.phase === E.PHASE.PLACE && E.currentSeat(g) === 0);
-  page.setData({ showMore: true });
-  page.render();
+  page.onToggleMore();
 } else if (scenario === 'dismissed') {
   // 弹窗收起后的底栏：应显示「轮到你 · 出价 X」可点开
   advanceTo((g) => g.phase === E.PHASE.AUCTION && E.currentSeat(g) === 0);
@@ -224,9 +230,9 @@ if (scenario === 'place') {
   advanceTo((g) => g.phase === E.PHASE.PLACE && E.currentSeat(g) === 0);
   page.disp.turnCue = { key: 1, who: '你', what: '放置手下', mine: true };
   page.render();
-} else {
+} else if (scenario === 'start') {
   page.render();
-}
+} else throw Error('未知场景 ' + scenario);
 
 // ---------------------------------------------------------------------------
 // 2) WXML → HTML
@@ -405,6 +411,7 @@ function emit(node, scope) {
 }
 
 function emitBody(node, scope) {
+  if (node.name === 'block') return emitList(node.children, scope);
   const tag = node.name === 'image' ? 'img' : node.name;
   const attrs = [];
   Object.keys(node.attrs).forEach((k) => {
@@ -424,6 +431,7 @@ function emitBody(node, scope) {
 
 function convertCss(css, rootHref) {
   return css
+    .replace(/env\(safe-area-inset-bottom\)/g, SAFE_B + 'px')
     .replace(/(-?\d*\.?\d+)rpx/g, (_, n) => (parseFloat(n) * WIDTH / 750).toFixed(3) + 'px')
     .replace(/url\('\/assets\//g, "url('" + rootHref + "assets/");
 }
@@ -451,26 +459,40 @@ const html = `<!DOCTYPE html>
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>牌桌预览 · ${scenario}</title>
+<title>${version} · ${scenario}</title>
 <style>
+page, view, scroll-view { display:block; }
+scroll-view[scroll-y] { overflow-y:auto; }
+scroll-view[scroll-x] { overflow-x:auto; }
 ${css}
 html, body { margin: 0; padding: 0; background: #111; }
 body { display: block; }
 .phone { width: ${WIDTH}px; height: ${HEIGHT}px; position: relative; overflow: hidden; }
-.phone .game { height: ${HEIGHT}px; }
-/* 预览时视口比手机宽（无头 Chrome 最小 500px），position:fixed 会相对视口定位。
-   小程序里 fixed 相对的是页面，这里改成相对 .phone 以还原真实位置。 */
-.phone .mask { position: absolute; }
+/* 定格在播报可读帧，避免量测到入场或淡出后的空层。 */
+.announce, .announce__body { animation-delay:-700ms; animation-play-state:paused; }
 /* 模拟小程序的 mode="aspectFit"：等比缩放并居中，容器与图片比例不一致时留白 */
 .phone img[data-mode="aspectFit"] { object-fit: contain; object-position: center; }
 </style>
 </head>
 <body>
-<div class="phone">${body}</div>
+<page class="phone" data-safe="${SAFE_B}" data-status="${STATUS_H}">${body}</page>
+<script>
+// 与 onReady → fitBoard 一致，按实际剩余高度执行当前版本的布局算法。
+const module = { exports: {} };
+${fs.readFileSync(path.join(ROOT, 'pages/game/layout.js'), 'utf8')}
+const board = document.querySelector('.board');
+const rect = board.getBoundingClientRect();
+board.style.cssText = module.exports.cssVarString(rect.width, rect.height)
+  .replace(/(-?[\\d.]+)rpx/g, (_, n) => n * ${WIDTH} / 750 + 'px');
+board.dataset.fitted = 'true';
+</script>
 </body>
 </html>
 `;
 
-fs.writeFileSync(OUT, html, 'utf8');
+// 独立视口同时还原媒体查询、vw/vh 和 fixed；桌面窗口尺寸不参与排版。
+const srcdoc = html.replace(/&/g, '&amp;').replace(/"/g, '&quot;');
+fs.writeFileSync(OUT, `<!doctype html><meta charset="utf-8"><title>${version} · ${scenario}</title>
+<body style="margin:0;background:#111"><iframe style="display:block;border:0" width="${WIDTH}" height="${HEIGHT}" srcdoc="${srcdoc}"></iframe></body>`, 'utf8');
 console.log('已生成预览：' + OUT);
 console.log('场景：' + scenario + '，阶段：' + (page.data.phaseName || '') + '，航程：' + page.data.voyage);

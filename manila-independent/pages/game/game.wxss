@@ -14,6 +14,7 @@
   max-width: 100%;
   touch-action: none;
   font-variant-numeric: tabular-nums;
+  font-feature-settings: 'tnum' 1;
   height: 100vh;
   overflow: hidden;
   /* 木框海图 */
@@ -59,11 +60,10 @@
 /* padding-top 由 JS 注入 hudTop（= max(状态栏, 胶囊底边 + 6)），不写死 */
 /* 胶囊安全区留在父层，不随宽屏工具栏缩放。 */
 @media (min-width: 600px) {
-  .game .topbar__inner, .game .seats, .game .action, .game .sysmsg, .game .minebar { zoom: .76; }
+  .game .topbar__inner, .game .seats { zoom: .76; }
 }
 @media (min-height: 761px) and (max-width: 599px) {
   .game .seats { padding-bottom: 4rpx; }
-  .game .action { padding-top: 4rpx; padding-bottom: 4rpx; }
 }
 .topbar__inner {
   position: relative;
@@ -339,6 +339,35 @@
   border: 2rpx solid rgba(255, 243, 196, 0.22);
   box-shadow: inset 0 2rpx 0 rgba(255, 255, 255, 0.16), 0 2rpx 5rpx rgba(0, 0, 0, 0.4);
   transition: border-color 220ms ease, transform 220ms ease;
+}
+
+.seat-tip {
+  position: absolute;
+  bottom: calc(100% + 10rpx);
+  z-index: 2;
+  width: 540rpx;
+  padding: 6rpx 14rpx;
+  border: 2rpx solid #ffe298;
+  border-radius: 12rpx;
+  background: #133634;
+  box-shadow: 0 4rpx 12rpx rgba(0,0,0,.4);
+  color: #fff5dc;
+  font-size: 22rpx;
+  line-height: 31rpx;
+  white-space: nowrap;
+}
+.seat-tip__title { display: flex; color: #ffe298; font-weight: bold; }
+.seat-tip__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.seat-tip__arrow {
+  position: absolute;
+  bottom: 100%;
+  left: 16rpx;
+  border: 10rpx solid transparent;
+  border-bottom: 0;
+  border-top-color: #ffe298;
+}
+@media (max-width: 360px) {
+  .seat-tip { width: 600rpx; font-size: 25rpx; line-height: 34rpx; }
 }
 
 .seat.is-turn {
@@ -635,15 +664,21 @@
 }
 
 /* 可放置的高亮 */
-.is-legal {
-  filter: drop-shadow(0 0 10rpx rgba(254, 225, 129, 0.95));
-  animation: legalPulse 1.3s ease-in-out infinite;
+.placing .is-legal { filter: drop-shadow(0 0 5rpx rgba(254,225,129,.5)); }
+.spot-preview { opacity: .32; pointer-events: none; }
+.is-picked .spot-preview { opacity: .72; }
+.cslot__preview { position: absolute; left: 0; top: 0; width: 100%; height: 100%; }
+.spot-loan, .spot-info, .zoom-hint {
+  position: absolute; z-index: 9; pointer-events: none;
+  white-space: nowrap; color: #fff4cd; background: rgba(28,35,42,.93);
+  font-size: 17rpx; line-height: 1.4; padding: 1rpx 6rpx; border-radius: 8rpx;
 }
-
-@keyframes legalPulse {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.05); }
-}
+.spot-loan { left: -4rpx; top: 0; background: #943b24; font-weight: bold; }
+.spot-info, .zoom-hint { left: 50%; transform: translateX(-50%); }
+.spot-info { bottom: 0; }
+.zoom-hint { top: 2%; font-size: 24rpx; }
+.zoom-overview .ev, .zoom-overview .pirate__tag, .zoom-overview .ship__tag,
+.zoom-overview .cslot__cost { display: none; }
 
 /* ---- 功能牌：保险 / 金领 / 银领，尺寸与泊位铭牌一致 ---- */
 .sidecard {
@@ -889,14 +924,6 @@
   50% { transform: translateY(-3rpx) rotate(0.8deg); }
 }
 
-.ship.is-legal {
-  animation: shipLegal 1.3s ease-in-out infinite;
-}
-
-@keyframes shipLegal {
-  0%, 100% { transform: scale(1); }
-  50% { transform: scale(1.05); }
-}
 
 .ship.is-hop {
   animation: shipHop 170ms ease-out;
@@ -1432,7 +1459,7 @@
   transform: translate(-50%, -50%);
   z-index: 20;
   pointer-events: none;
-  animation: floatUp 1250ms ease-out forwards;
+  animation: floatUp 600ms ease-out forwards;
 }
 
 .float__t {
@@ -1464,11 +1491,9 @@
 }
 
 @keyframes floatUp {
-  0% { transform: translate(-50%, -20%) scale(0.6); opacity: 0; }
-  16% { transform: translate(-50%, -50%) scale(1.1); opacity: 1; }
-  28% { transform: translate(-50%, -60%) scale(1); opacity: 1; }
-  78% { transform: translate(-50%, -140%) scale(1); opacity: 1; }
-  100% { transform: translate(-50%, -175%) scale(0.96); opacity: 0; }
+  0% { transform: translate(-50%, -50%); opacity: 1; }
+  70% { opacity: 1; }
+  100% { transform: translate(-50%, -50%) translateY(var(--float-rise, -26px)); opacity: 0; }
 }
 
 /* ============ 阶段横幅 ============ */
@@ -1514,18 +1539,16 @@
 .action {
   position: relative;
   flex-shrink: 0;
-  padding: 7rpx 10rpx 7rpx;
+  padding: 0 5px calc(8px + var(--safe-bottom, 0px));
   background: linear-gradient(180deg, #4a3020 0%, #3a2416 100%);
   border-top: 3rpx solid #c3852b;
   z-index: 6;
 }
 
-/* .choices / .cgroup / .chip 已移除：选项组迁入「操作弹窗(.ops)」，
-   底栏不再因选项组数量变高，牌桌高度恒定。 */
-
 .action__row {
   display: flex;
   align-items: center;
+  margin-top: 4px;
   gap: 10px;
 }
 .action__row .actionbar { order: 1; }
@@ -1537,8 +1560,8 @@
 /* 操作按钮：蓝色（收益估算 / 借款）与红色（退出） */
 .actbtn {
   flex-shrink: 0;
-  height: 56rpx;
-  padding: 0 18rpx;
+  height: 44px;
+  padding: 0 6px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1573,7 +1596,7 @@
 }
 
 .actbtn__t {
-  font-size: 23rpx;
+  font-size: 12px;
   font-weight: 700;
   line-height: 1;
   color: #fff;
@@ -1586,7 +1609,7 @@
 .actionbar {
   flex: 1;
   min-width: 0;
-  height: 62rpx;
+  height: auto;
   display: flex;
   flex-direction: column;
   align-items: center;
@@ -1630,7 +1653,7 @@
 }
 
 .actionbar__t {
-  font-size: 25rpx;
+  font-size: 14px;
   font-weight: 700;
   line-height: 1.15;
   color: #fff3c4;
@@ -1647,7 +1670,7 @@
 }
 
 .actionbar__s {
-  font-size: 17rpx;
+  font-size: 11px;
   line-height: 1.15;
   color: #f5deb0;
   white-space: nowrap;
@@ -1661,14 +1684,39 @@
   text-shadow: none;
 }
 
-/* ============ 单行事件播报条 ============ */
-.watch,.log-link { flex-shrink:0; font-size:19rpx; font-weight:700; line-height:26rpx; white-space:nowrap; }
+.actionbar.is-placement { padding: 2px 4px; text-align: center; }
+.is-placement .actionbar__t, .is-placement .actionbar__s {
+  max-width: 100%;
+  white-space: normal;
+  word-break: break-all;
+  overflow: visible;
+  text-overflow: clip;
+  line-height: 1.2;
+}
+.is-placement .actionbar__t { font-size: 12px; }
+
+/* ============ 资源与播报 ============ */
+.watch { flex-shrink:0; font-size:19rpx; font-weight:700; line-height:26rpx; white-space:nowrap; }
 .watch { color:var(--silver-ink); background:var(--silver); border-radius:6rpx; padding:0 9rpx; }
 .watch.watch-go { color:#40270a; background:#ffdc80; }
 .watch.watch-warn { color:#fff4e6; background:#943b25; }
-.log-link.clock-alert {color:#fff;background:#a52b23;border-radius:10rpx;padding:3rpx 9rpx;}
-.log-link { color:#ffde99; text-shadow:0 1rpx 2rpx #251407; }
-.sysmsg .sysmsg__t { min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+.log-link {
+  flex: 0 0 44px;
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8px;
+  font-size: 12px;
+  line-height: 1.25;
+  font-weight: 700;
+  text-align: center;
+  color: #ffde99;
+  background: rgba(255, 222, 153, .1);
+  border-radius: 8px;
+}
+.log-link:active { background: rgba(255, 222, 153, .24); }
 .seat.is-turn .seat__name { color:#fff; font-weight:800; }
 .action__row .actbtn:active { opacity:0.76; }
 .sysmsg {
@@ -1676,9 +1724,8 @@
   flex-shrink: 0;
   display: flex;
   align-items: center;
-  gap: 8rpx;
-  height: 36rpx;
-  padding: 0 12rpx;
+  gap: 6px;
+  min-height: 44px;
   background:
     repeating-linear-gradient(
       90deg,
@@ -1692,32 +1739,22 @@
   border-bottom: 1rpx solid rgba(254, 225, 129, 0.25);
 }
 
-.sysmsg__horn {
-  flex-shrink: 0;
-  width: 20rpx;
-  height: 18rpx;
-  background: #fee181;
-  clip-path: polygon(0 30%, 38% 30%, 100% 0, 100% 100%, 38% 70%, 0 70%);
-}
-
-.sysmsg__t {
+.sysmsg__feed {
   flex: 1;
   min-width: 0;
-  font-size: 19rpx;
+  font-size: 11px;
+  line-height: 1.3;
   color: #e8c88a;
+}
+.sysmsg__status, .sysmsg__t {
+  display: block;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
-.sysmsg__cash {
-  flex-shrink: 0;
-  display: flex;
-  align-items: center;
-  gap: 3rpx;
-  padding-left: 8rpx;
-  border-left: 1rpx solid rgba(254, 225, 129, 0.25);
-}
+.sysmsg__status { color: #fff3c4; }
+.sysmsg__cash { color: #ffd24d; font-weight: 700; font-size: 13px; }
 
 .sysmsg__cash.is-flash {
   animation: coinFlash 420ms ease-out;
@@ -1728,34 +1765,17 @@
   100% { transform: scale(1); filter: brightness(1); }
 }
 
-.sysmsg__cash-coin {
-  width: 18rpx;
-  height: 21rpx;
-}
-
-.sysmsg__cash-v {
-  font-size: 19rpx;
-  font-weight: 700;
-  color: #ffd24d;
-}
-
-/* ============ 我的资产摘要条 ============
-   原先是 190rpx 的三栏工作台，把「帮众 / 股票 / 骰子」整块摆在下边栏上。
-   小程序纵向有限，牌桌才是主角 —— 摘要条压到 84rpx，点击打开资产弹窗。 */
 .minebar {
-  position: relative;
-  flex-shrink: 0;
+  flex: 0 0 146px;
+  min-height: 44px;
   display: flex;
-  align-items: center;
-  gap: 10rpx;
-  /* ⚠️ 高度用 min-height 而不是 height：全站 view 是 border-box，
-     height:84rpx 会把 34px 安全区算进高度里，只剩 38px 可放内容。
-     min-height 让安全区「加在」84rpx 之外，内容不被压扁。 */
-  /* 高度 = 内容 84rpx + 安全区。用 padding-bottom 顶出安全区，
-     height 不写死（border-box 会把安全区吃进高度里，曾导致内容被压到 38px） */
-  height: calc(84rpx + var(--safe-bottom, 0px));
-  min-height: calc(44px + var(--safe-bottom, 0px));
-  padding: 0 14rpx calc(8px + var(--safe-bottom, 0px));
+  flex-direction: column;
+  justify-content: center;
+  padding: 0 4px;
+  font-size: 11px;
+  line-height: 1.45;
+  color: #fff3c4;
+  font-variant-numeric: tabular-nums;
   background:
     repeating-linear-gradient(
       90deg,
@@ -1774,92 +1794,80 @@
   filter: brightness(1.15);
 }
 
-.minebar__t {
-  flex-shrink: 0;
-  font-size: 24rpx;
-  font-weight: 700;
-  color: #fff3c4;
-}
-
-.minebar__s {
-  flex: 1;
-  min-width: 0;
-  font-size: 21rpx;
-  color: #d8b98a;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
 .minebar__w {
-  flex-shrink: 0;
   display: flex;
-  align-items: center;
-  gap: 5rpx;
-}
-
-.minebar__coin {
-  width: 24rpx;
-  height: 28rpx;
-}
-
-.minebar__v {
-  font-size: 23rpx;
-  font-weight: 700;
-  color: #ffd24d;
-  font-variant-numeric: tabular-nums;
-}
-
-.minebar__more {
-  flex-shrink: 0;
-  margin-left: 4rpx;
-  padding: 5rpx 12rpx;
-  border-radius: 999rpx;
-  font-size: 20rpx;
-  font-weight: 600;
-  color: #ffde99;
-  background: rgba(255, 243, 196, 0.12);
+  align-items: baseline;
+  gap: 10px;
+  color: #d8b98a;
   border: 1rpx solid rgba(254, 225, 129, 0.35);
 }
 
 /* ============ 资产弹窗 ============ */
-.assets {
-  max-height: 84vh;
+.mask.info-mask {
+  align-items: flex-end;
+  padding: 0;
+  background: rgba(10, 6, 2, .24);
 }
 
-.assets__head {
+.sheet.info-drawer {
+  box-sizing: border-box;
+  max-width: 560px;
+  height: 68vh;
+  padding: 6px 16px calc(12px + env(safe-area-inset-bottom));
+  border-radius: 18px 18px 0 0;
+  gap: 10px;
+  animation: info-rise 180ms ease-out;
+}
+
+@keyframes info-rise {
+  from { transform: translateY(100%); }
+  to { transform: translateY(0); }
+}
+
+.info-scroll {
+  flex: 1;
+  height: 0;
+  min-height: 0;
+}
+
+.info-head {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 12rpx;
 }
 
-.assets__title {
-  font-size: 32rpx;
-  font-weight: 700;
+.info-close, .btn.assets__loan {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 15px;
   color: var(--text-cream);
 }
 
 .assets__w {
   display: flex;
-  align-items: center;
-  gap: 5rpx;
-}
-
-.assets__coin {
-  width: 24rpx;
-  height: 28rpx;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 16px;
+  color: var(--text-cream);
 }
 
 .assets__wv {
-  font-size: 22rpx;
   font-weight: 700;
   color: #ffd24d;
   font-variant-numeric: tabular-nums;
 }
 
 .assets__label {
-  font-size: 22rpx;
+  display: block;
+  margin: 16px 0 6px;
+  font-size: 14px;
   font-weight: 600;
   color: var(--text-gold);
   letter-spacing: 1rpx;
@@ -1872,35 +1880,12 @@
   padding: 0 18rpx;
 }
 
-.assets__tray--dice {
-  gap: 14rpx;
-}
-
 .assets__shares {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
   gap: 10rpx;
   padding: 6rpx 2rpx;
-}
-
-.assets__roll {
-  margin-left: auto;
-  height: 52rpx;
-  padding: 0 26rpx;
-}
-
-/* 弹窗里的骰子不受底栏矮屏压缩规则影响（@media max-height:760 里 .die 会被压到 38rpx，
-   弹窗里 4 颗 + 摇骰子按钮会放不下、scrollWidth 溢出）。
-   这里用更高优先级把尺寸钉住，并允许托盘内换行收尾。 */
-.assets__tray--dice .die {
-  width: 46rpx;
-  height: 49rpx;
-}
-
-.assets__tray--dice {
-  flex-wrap: nowrap;
-  overflow: visible;
 }
 
 /* ---- 托盘（沿用，尺寸放大到弹窗语境） ---- */
@@ -2226,6 +2211,36 @@
   flex-direction: column;
   gap: 16rpx;
 }
+
+.ops .ops__close, .ops .ops__mine, .ops .opsbtn, .ops .opsopt {
+  min-height: 44px;
+  min-width: 44px;
+}
+.ops .opsbtn--ghost { min-width: 80px; }
+.ops .ops__foot, .ops .ops__grid { gap: 10px; }
+.ops .ops__grid--three > .opsopt { flex: 1 1 0; padding: 6px 2px; }
+.ops .ops__grid--many > .opsopt { flex-basis: calc(50% - 5px); }
+.ops__bid, .ops__payment {
+  display: flex;
+  flex-direction: column;
+  color: #fff3c4;
+  font-size: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.ops__bid { gap: 10px; margin-bottom: 10px; }
+.ops__high, .ops__step {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  font-weight: 700;
+}
+.ops__high { background: rgba(32, 15, 4, .42); border-radius: 10px; padding: 4px 10px; }
+.ops__price { color: #ffe181; font-size: 26px; }
+.ops__leader { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: right; }
+.ops .ops__step .opsopt { flex: 0 0 48px; padding: 0; font-size: 24px; }
+.ops__payment { text-align: center; font-size: 13px; line-height: 1.5; }
+.ops__warn { color: #ffca73; font-weight: 700; }
 
 .ops__group {
   display: flex;
@@ -2603,6 +2618,16 @@
 .ledger-value.outflow { color:#ffafa0; }
 .ledger-note { display:block; margin-top:5rpx; color:var(--text-on-port-dim); font-size:21rpx; }
 .ledger-total { position:relative; flex-shrink:0; }
+.ledger-net { font-size:40rpx; font-variant-numeric:tabular-nums; }
+.voyage-scroll { height:40vh; min-height:0; flex-shrink:1; }
+.voyage-scroll .sline { min-height:44px; box-sizing:border-box; margin-bottom:6rpx; }
+.voyage-scroll .sline__t { white-space:normal; overflow-wrap:anywhere; }
+.voyage-scroll .sline__v.is-neg { color:#ffafa0; }
+.voyage-scroll .sheet__ups { margin-top:12rpx; padding-top:16rpx; border-top:1px solid rgba(255,222,153,.4); }
+.ledger-link { min-height:44px; display:flex; align-items:center; justify-content:center; font-size:24rpx; color:#ffde99; }
+.ledger-track { padding:8rpx 12rpx; font-size:23rpx; color:#f5e3c0; }
+.reward-pin, .reward-pin .ship { box-shadow:0 0 0 5rpx #fff3ac,0 0 22rpx 9rpx #ffab24; border-radius:16rpx; }
+.ledger-return { position:fixed; z-index:48; top:20%; right:16rpx; padding:0 22rpx; line-height:44px; background:var(--port-deep); color:#ffde99; border:1px solid #ffde99; border-radius:24px; font-size:24rpx; }
 .ledger-summary.champion { background:linear-gradient(105deg,#57341b,#80511f); border:2rpx solid #e6bb68; color:#fff2ca; }
 
 /* 联机金币账本：本局盈亏 + 累计余额，输局显示为扣减色 */
@@ -2695,7 +2720,7 @@
 
 /* 日志 */
 .logs {
-  max-height: 52vh;
+  line-height: 1.55;
 }
 
 .logline {
@@ -2707,14 +2732,15 @@
 
 .logline__v {
   flex-shrink: 0;
-  font-size: 20rpx;
+  font-size: 13px;
   color: var(--text-gold-dim);
 }
 
 .logline__t {
   flex: 1;
   min-width: 0;
-  font-size: 22rpx;
+  font-size: 15px;
+  word-break: break-all;
   color: var(--text-on-wood);
 }
 
@@ -2810,15 +2836,7 @@
 
 /* ============ 小屏适配 ============
    由 fitBoard 按剩余高度等比缩放整张海图，底栏始终可见。 */
-.utility--assets { display: none; }
 @media (max-height: 760px) {
-  .game .minebar { display: none; }
-  .utility--assets { display: flex; }
-  .utility--assets image { width: 21px; height: 21px; }
-  .game .sysmsg {
-    height: calc(36rpx + 8px + var(--safe-bottom, 0px));
-    padding-bottom: calc(8px + var(--safe-bottom, 0px));
-  }
   /* ⚠️ 船体尺寸**不要**在这里覆盖：它由 layout.js 的 --ship-w / --ship-h 统一给，
      槽位坐标（--hold-*）与货舱位（.cslot）都按它算。
      这里曾残留 v1 的 78×187rpx + margin-left:-39rpx + margin-bottom:-93.5rpx，
@@ -2881,9 +2899,6 @@
   .sidecard--ins .sidecard__img {
     height: 129rpx;
   }
-  .minebar {
-    height: calc(76rpx + var(--safe-bottom, 0px));
-  }
   .tray {
     height: 70rpx;
   }
@@ -2898,9 +2913,6 @@
   .plaque__t {
     font-size: 26rpx;
   }
-  .sysmsg {
-    padding: 3rpx 12rpx;
-  }
   .sdie {
     width: 46rpx;
     height: 50rpx;
@@ -2910,6 +2922,14 @@
 /* 极矮屏：进一步压缩，并隐藏次要信息（英文副标题、卡牌数量角标）
    ⚠️ 这里的 .titlecard__s 也是 v1 遗留（类名已改 .stagecard__s），一直没生效。 */
 @media (max-height: 620px) {
+  /* 短屏确认放置时，给两行收益提示留空间，保留完整文案和 44px 热区。 */
+  .action { padding-bottom: calc(4px + var(--safe-bottom, 0px)); }
+  .action__row { margin-top: 0; }
+  .actionbar.is-placement { padding: 0 4px; }
+  .is-placement .actionbar__t, .is-placement .actionbar__s {
+    margin: 0;
+    line-height: 12px;
+  }
   .stagecard__s {
     font-size: 14rpx;
   }
@@ -2927,9 +2947,6 @@
     width: 36rpx;
     height: 44rpx;
   }
-  .action {
-    padding: 5rpx 10rpx;
-  }
   .abtn {
     width: 96rpx;
   }
@@ -2944,15 +2961,6 @@
   color: #06232a;
   background: var(--silver);
   font-weight: 700;
-}
-
-/* 托管中的倒计时链接：不报警，只提示「现在不归你操作」 */
-.log-link.clock-auto {
-  color: #0a2b32;
-  background: var(--silver);
-  border-radius: 10rpx;
-  padding: 3rpx 9rpx;
-  text-shadow: none;
 }
 
 /* ============ 玩家操作播报：整屏 ============
@@ -3173,6 +3181,45 @@
 }
 .turnclock.is-urgent .turnclock__t { color: #ffd9d2; }
 .turnclock.is-urgent .turnclock__dot { background: #ff8a7a; }
+
+.stagecard .turnclock.is-live .turnclock__t { min-width: 4.5em; text-align: center; font-size: 19rpx; }
+.stagecard .turnclock.is-warning { background: #872617; border-color: #ffda82; }
+.stagecard .is-warning .turnclock__dot { border-radius: 0; transform: rotate(45deg); }
+.stagecard .turnclock.is-critical { background: #ffe5d8; border-color: #fff; }
+.stagecard .is-critical .turnclock__t { color: #74130d; }
+.stagecard .is-critical .turnclock__dot { background: #74130d; height: 16rpx; animation: none; }
+
+.stagecard:active, .opsopt:not(.is-disabled):active, .opsbtn:not(.is-disabled):active,
+.loan__btn:active, .btn:active, .rollbtn.is-ready:active {
+  transform: scale(var(--press-scale, .97));
+  opacity: .82;
+}
+.board .is-legal:active { opacity: .78; }
+
+.game.reduced-motion {
+  --float-rise: 0px;
+  --press-scale: 1;
+}
+.reduced-motion .stagecard__wheel, .reduced-motion .livepill__dot, .reduced-motion .turnclock__dot,
+.reduced-motion .is-legal, .reduced-motion .ship, .reduced-motion .ship__wake,
+.reduced-motion .dicestage__glow, .reduced-motion .dicestage__ring, .reduced-motion .star,
+.reduced-motion .sdie, .reduced-motion .sdie__trail, .reduced-motion .raid-flag,
+.reduced-motion .shippos, .reduced-motion .boarding-token {
+  animation: none !important;
+  transition: none !important;
+}
+@media (prefers-reduced-motion: reduce) {
+  .game {
+    --float-rise: 0px;
+    --press-scale: 1;
+  }
+  .stagecard__wheel, .livepill__dot, .turnclock__dot, .is-legal, .ship, .ship__wake,
+  .dicestage__glow, .dicestage__ring, .star, .sdie, .sdie__trail, .raid-flag,
+  .shippos, .boarding-token {
+    animation: none !important;
+    transition: none !important;
+  }
+}
 
 /* 过场里的大号版本：字号跟着放大，一眼能读 */
 .turnclock--cue {

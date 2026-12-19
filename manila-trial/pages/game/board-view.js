@@ -258,7 +258,8 @@ function buildLanes(ctx) {
     });
 
     const meta = spotMeta(ctx, { kind: 'cargo', goods: ship.goods });
-    const isFull = E.cheapestFreeSlot(def.slots, ship.crew) < 0;
+    const nextSlot = E.cheapestFreeSlot(def.slots, ship.crew);
+    const isFull = nextSlot < 0;
     // ⚠️ 到港/被劫概率只在人机对战里显示（ctx.hideOdds 为假）。
     // 玩家对战里它等于替所有真人算好结果，破坏博弈 —— 所以直接不算，
     // 连 X.laneOdds 都不调，避免数值通过别的字段泄漏到界面上。
@@ -287,6 +288,8 @@ function buildLanes(ctx) {
       atSea, berthStyle, sailing,
       turnClass: sailing && berth ? (L.berthCenterX(kind,berth.berth) < L.laneCenterX(i) ? 'turn-left' : 'turn-right') : '',
       isFull,
+      previewSlot: meta.legal ? nextSlot : -1,
+      needsMortgage: needsMortgage(ctx, meta.legal, def.slots[nextSlot]),
       // 船头（Bow）尖端标识当前格位：尖端对准当前格中心，船身向下拖在后面。
       // 船向上航行，船尾必然落在更低的格子上；WXSS 不再额外上提船身。
       shipTop: L.shipBowY(displayPos),
@@ -314,6 +317,12 @@ function buildLanes(ctx) {
   return out;
 }
 
+function needsMortgage(ctx, legal, cost) {
+  if (!legal || !cost) return false;
+  const player = ctx.game.players[ctx.me === undefined ? 0 : ctx.me];
+  return player.cash < cost && player.shares.some(s => !s.mortgaged);
+}
+
 function buildBerths(ctx, kind) {
   const list = kind === 'harbor' ? ctx.view.vs.harborSlots : ctx.view.vs.dockSlots;
   const me = ctx.me === undefined ? 0 : ctx.me;
@@ -325,6 +334,7 @@ function buildBerths(ctx, kind) {
       key,
       kind,
       cost: def.cost,
+      needsMortgage: needsMortgage(ctx, meta.legal, def.cost),
       reward: def.reward,
       need: def.need,
       label: def.label,
@@ -354,6 +364,7 @@ function buildPirate(ctx) {
       key: def.key,
       name: def.name,
       cost: def.cost,
+      needsMortgage: needsMortgage(ctx, meta.legal, def.cost),
       seat,
       color: seat === null ? '' : SEAT_COLORS[seat],
       meepleSrc: seat === null ? '' : meepleSrc(seat),
@@ -377,6 +388,7 @@ function buildPilot(ctx) {
       key,
       name: def.name,
       cost: def.cost,
+      needsMortgage: needsMortgage(ctx, meta.legal, def.cost),
       desc: def.desc,
       seat,
       color: seat === null ? '' : SEAT_COLORS[seat],
@@ -515,38 +527,7 @@ function buildPrices(ctx) {
   });
 }
 
-function buildSettle(ctx) {
-  const d = ctx.game.vs.settle;
-  if (!d) return null;
-  const name = (seat) => ctx.game.players[seat].name;
-  const lines = [];
-  d.cargo.forEach((c) => {
-    lines.push({ k: 'cargo', t: `${name(c.seat)} · ${R.GOODS[c.goods].name}货舱`, v: '+' + c.amount });
-  });
-  d.pirate.forEach((c) => {
-    lines.push({ k: 'pirate', t: `${name(c.seat)} · 劫掠${R.GOODS[c.goods].name}船`, v: '+' + c.amount });
-  });
-  d.harbor.forEach((h) => {
-    lines.push({ k: 'harbor', t: `${name(h.seat)} · 港口 ${h.berth}`, v: '+' + h.amount });
-  });
-  d.dock.forEach((h) => {
-    lines.push({ k: 'dock', t: `${name(h.seat)} · 船坞 ${h.berth}`, v: '+' + h.amount });
-  });
-  if (d.insurance) {
-    const bank = d.insurance.coveredByBank > 0 ? `（钱箱代付 ${d.insurance.coveredByBank}）` : '';
-    lines.push({ k: 'ins', t: `${name(d.insurance.seat)} · 保险赔付${bank}`, v: '-' + d.insurance.paid, neg: true });
-  }
-  const ups = d.priceUp.map((p) => ({
-    name: R.GOODS[p.goods].name,
-    color: R.GOODS[p.goods].color,
-    price: p.price
-  }));
-  const me = ctx.me === undefined ? 0 : ctx.me;
-  const income = d.cargo.concat(d.pirate, d.harbor, d.dock)
-    .reduce((sum, row) => row.seat === me ? sum + row.amount : sum, 0);
-  const payout = d.insurance && d.insurance.seat === me ? d.insurance.paid : 0;
-  return { lines, ups, income, payout, balance: income - payout };
-}
+const buildSettle = require('./voyage-ledger').build;
 
 function buildRanking(ctx) {
   const me = ctx.me === undefined ? 0 : ctx.me;
@@ -635,7 +616,7 @@ function buildBoard(ctx) {
     banner: ctx.disp.banner,
     announce: ctx.disp.announce,
     turnCue: ctx.disp.turnCue,
-    settle: ctx.game.phase === E.PHASE.PRICE_UP && !ctx.settleHidden ? buildSettle(ctx) : null,
+    settle: (ctx.game.phase === E.PHASE.PRICE_UP || ctx.game.phase === E.PHASE.GAME_OVER) && !ctx.settleHidden ? buildSettle(ctx) : null,
     ranking: ctx.game.phase === E.PHASE.GAME_OVER && !ctx.rankingHidden ? buildRanking(ctx) : null
   };
 }

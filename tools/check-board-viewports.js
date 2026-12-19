@@ -1,105 +1,132 @@
-/**
- * 牌桌多视口量测（开发自检工具，不参与小程序打包）
- *
- * 用途：在几种常见视口下量测牌桌，确认没有横向溢出、底部栏没被挤出屏幕。
- * 之前布局反复出问题（结算弹层被撑出屏幕、船体被压扁），都是因为改完看不到真实渲染。
- *
- * 用法：
- *   node tools/check-board-viewports.js   # 按视口分别生成预览
- */
-
+// node tools/check-board-viewports.js；可用 VERSION=trial SCENARIO=ops 单独复查。
 const fs = require('fs');
 const path = require('path');
-
-const SRC = process.argv[2];
-const OUT = '/tmp/board-vp-check.html';
-
-const VIEWPORTS = [
-  { name: '375x812 (iPhone X)', w: 375, h: 812 },
-  { name: '320x568 (iPhone SE)', w: 320, h: 568 },
-  { name: '414x896 (大屏)', w: 414, h: 896 },
-  { name: '768x1024 (平板)', w: 768, h: 1024 }
-];
-
 const { execFileSync } = require('child_process');
+const { pathToFileURL } = require('url');
+const versions = process.env.VERSION ? [process.env.VERSION] : ['independent', 'trial'];
+const scenes = process.env.SCENARIO ? [process.env.SCENARIO] :
+  ['place', 'picked', 'ops', 'dismissed', 'announce', 'assets', 'log', 'more'];
+const sizes = [[320,568], [375,812], [414,896], [768,1024]];
+if (process.argv[2]) throw Error('单个 HTML 无法复用到不同视口，请指定 VERSION 和 SCENARIO');
 
-// 预览页把 .phone 固定成 375px 宽、812px 高。这里按视口改写它，
-// 否则量到的永远是同一套尺寸，测不出小屏溢出。
-const measure = `
-<script>
-window.addEventListener('load', function () {
-  var W = __W__, H = __H__;
-  var phone = document.querySelector('.phone');
-  phone.style.width = W + 'px';
-  phone.style.height = H + 'px';
-  var game = document.querySelector('.game');
-  game.style.height = H + 'px';
-
-  var out = [];
-  out.push('game ' + game.offsetWidth + 'x' + game.offsetHeight + ' scrollW=' + game.scrollWidth);
-
-  // 关键区域高度
-  ['.topbar', '.board', '.action', '.sysmsg', '.minebar'].forEach(function (sel) {
-    var el = document.querySelector(sel);
-    if (el) out.push('  ' + sel + ' h=' + el.offsetHeight);
-  });
-
-  // 横向溢出
-  var wide = [];
-  document.querySelectorAll('.game *').forEach(function (el) {
-    var r = el.getBoundingClientRect();
-    if (r.right > W + 0.5) wide.push(el.className + '@' + r.right.toFixed(0));
-  });
-  out.push('横向溢出: ' + wide.length + (wide.length ? ' → ' + wide.slice(0, 6).join(' | ') : ' ✓'));
-
-  var tall = [];
-  document.querySelectorAll('.game > *').forEach(function (el) {
-    var r = el.getBoundingClientRect();
-    if (r.bottom > H + 0.5) tall.push(el.className + '@' + r.bottom.toFixed(0));
-  });
-  out.push('竖向: ' + (tall.length ? '溢出 ✗ → ' + tall.join(' | ') : '完整 ✓'));
-
-  // 牌桌不能被压到没有内容
-  var board = document.querySelector('.board');
-  out.push('牌桌高度: ' + board.offsetHeight + (board.offsetHeight < 340 ? ' ⚠️ 过矮' : ' ✓'));
-
-  var pre = document.createElement('pre');
-  pre.id = 'diag';
-  pre.textContent = out.join('\\n');
-  document.body.appendChild(pre);
-});
-</script>
-`;
-
-let failed = 0;
-
-VIEWPORTS.forEach((vp) => {
-  if (!SRC) execFileSync(process.execPath, [path.join(__dirname, 'preview-board.js'), OUT], {
-    env: { ...process.env, W: String(vp.w), H: String(vp.h) }
-  });
-  const html = fs.readFileSync(SRC || OUT, 'utf8');
-  const injected = measure.replace(/__W__/g, vp.w).replace(/__H__/g, vp.h);
-  fs.writeFileSync(OUT, html.replace('</body>', injected + '</body>'), 'utf8');
-  // eslint-disable-next-line no-child-process
-  let dom = '';
-  try {
-    dom = execFileSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [
-      '--headless', '--disable-gpu', '--no-sandbox',
-      '--window-size=' + vp.w + ',' + vp.h,
-      '--virtual-time-budget=2500',
-      '--dump-dom', 'file://' + OUT
-    ], { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'] });
-  } catch (e) {
-    console.log(vp.name + '：截图失败 ' + e.message);
-    failed += 1;
-    return;
+// 在各自的 iframe 内量测，不能用桌面窗口的媒体查询或坐标。
+function measure(d, W, H, scene) {
+  // 等价于入场及地图适配完成；播报保留预览指定的可读帧。
+  for (const a of d.getAnimations()) {
+    if (a.effect.getComputedTiming().endTime !== Infinity && a.playState !== 'paused') a.finish();
   }
-  const m = dom.match(/<pre id="diag">([\s\S]*?)<\/pre>/);
-  const text = m ? m[1].replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&amp;/g, '&') : '(无输出)';
-  console.log('=== ' + vp.name + ' ===');
-  console.log(text);
-  if (/横向溢出: [1-9]/.test(text) || /✗/.test(text) || /⚠️/.test(text)) failed += 1;
-});
+  const errors = [];
+  const all = s => [...d.querySelectorAll(s)];
+  const rect = el => el.getBoundingClientRect();
+  function need(s) {
+    const el = d.querySelector(s);
+    if (!el || !rect(el).width || !rect(el).height) throw Error('缺失或不可见 ' + s);
+    return el;
+  }
+  const phone = need('.phone');
+  const game = need('.game');
+  const board = need('.board[data-fitted]');
+  const b = rect(board);
+  const status = Number(phone.dataset.status);
+  const bottom = H - Number(phone.dataset.safe);
+  if (d.defaultView.innerWidth !== W || d.defaultView.innerHeight !== H ||
+      game.offsetWidth !== W || game.offsetHeight !== H || game.scrollWidth > W) errors.push('根尺寸异常');
+  if (board.offsetHeight < 340) errors.push('牌桌过矮 ' + board.offsetHeight);
+  if (rect(need('.topbar')).bottom > b.top + .5 || b.bottom > rect(need('.action')).top + .5) errors.push('牌桌被挤占');
+  for (const el of all('.game *')) {
+    const r = rect(el);
+    if (r.left < -.5 || r.right > W + .5) errors.push('横向溢出 ' + el.className);
+    if (el.parentNode === game && (r.top < -.5 || r.bottom > H + .5)) errors.push('纵向溢出 ' + el.className);
+  }
+  need('.board__bg');
+  for (const img of d.images) if (!img.naturalWidth) errors.push('图片未加载 ' + img.className);
+  function visible(el, hit = true) {
+    const r = rect(el);
+    if (!r.width || !r.height || r.top < status || r.bottom > bottom + .5 ||
+        (r.right > W - 97 && r.top < status + 36)) errors.push('安全区/尺寸 ' + el.className);
+    if (hit && !el.contains(d.elementFromPoint(r.x + r.width/2, r.y + r.height/2))) errors.push('遮挡 ' + el.className);
+  }
+  for (const s of ['.stagecard','.market','.sysmsg','.minebar','.actionbar']) visible(need(s), false);
+  const masks = all('.mask');
+  if (masks.length > 1) errors.push('遮罩叠加');
+  if (['place','picked','announce','dismissed'].includes(scene)) {
+    if (masks.length) errors.push('意外弹层');
+    for (const s of ['.minebar','.utility','.sysmsg .log-link','.actionbar']) visible(need(s));
+  }
+  if (scene === 'place' || scene === 'picked') {
+    need(scene === 'place' ? '.actionbar.is-hint' : '.is-picked');
+    if (scene === 'picked') need('.is-placement .actionbar__s');
+    visible(need('.action__row .actbtn'));
+    need('.placing .is-legal');
+    for (const el of all('.placing .is-legal')) {
+      visible(el);
+      if (rect(el).top < b.top || rect(el).bottom > b.bottom) errors.push('放置位被裁 ' + el.className);
+    }
+  } else if (scene === 'ops') {
+    for (const s of ['.ops','.ops__close','.ops__high','.ops__step [data-v="-1"]',
+      '.ops__step [data-v="1"]','.opsbtn--primary','.opsbtn--ghost']) visible(need(s));
+    if (rect(need('.ops__step')).bottom > rect(need('.ops__body')).bottom + .5) errors.push('竞价步进器被裁');
+  } else if (scene === 'dismissed') {
+    need('.actionbar.is-gold:not(.is-open)');
+  } else if (scene === 'announce') {
+    const layer = need('.announce');
+    const body = rect(need('.announce__body'));
+    need('.announce__title');
+    need('.announce__detail');
+    const style = d.defaultView.getComputedStyle(layer);
+    if (style.pointerEvents !== 'none' || Number(style.opacity) < .5 || body.top < b.top || body.bottom > b.bottom) errors.push('播报不可读或挡操作');
+  } else if (scene === 'assets' || scene === 'log') {
+    // 抽屉背景延伸到屏幕底部，滚动内容和关闭键必须在安全区内。
+    if (rect(need('.info-drawer')).bottom > H + .5) errors.push('抽屉越界');
+    visible(need('.info-close'));
+    const scroll = need('.info-scroll');
+    visible(scroll);
+    need(scene === 'assets' ? '.assets__w' : '.logs .logline');
+    if (rect(scroll).top < rect(need('.info-head')).bottom - .5 || scroll.scrollWidth > scroll.clientWidth) errors.push('抽屉内容溢出');
+    scroll.scrollTop = scroll.scrollHeight;
+    if (rect(scroll.lastElementChild).bottom > rect(scroll).bottom + 1) errors.push('抽屉末项不可达');
+    visible(need('.info-close'));
+  } else if (scene === 'more') {
+    need('.moremenu__item');
+    for (const el of all('.moremenu__item')) visible(el);
+  }
+  return [...new Set(errors)];
+}
 
-console.log(failed > 0 ? `\n${failed} 个视口有问题` : '\n全部视口通过');
-process.exit(failed > 0 ? 1 : 0);
+const dir = fs.mkdtempSync(path.join(require('os').tmpdir(), 'board-vp-'));
+const out = path.join(dir, 'preview.html');
+const chrome = process.env.CHROME_BIN || '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+let failed = 0;
+try {
+  for (const version of versions) for (const [w,h] of sizes) {
+    const frames = scenes.map(scene => {
+      execFileSync(process.execPath, [path.join(__dirname, 'preview-board.js'), out], {
+        env: { ...process.env, VERSION: version, SCENARIO: scene, W: String(w), H: String(h) }, timeout: 15000
+      });
+      return fs.readFileSync(out, 'utf8').match(/<iframe [\s\S]*<\/iframe>/)[0];
+    });
+    fs.writeFileSync(out, `<!doctype html><meta charset="utf-8">${frames.join('')}
+      <script>window.onload = () => {
+        const scenes = ${JSON.stringify(scenes)};
+        const results = [...document.querySelectorAll('iframe')].map((frame,i) => {
+          try { return (${measure})(frame.contentDocument,${w},${h},scenes[i]); }
+          catch(e) { return [e.message]; }
+        });
+        const pre = document.createElement('pre');
+        pre.id = 'diag'; pre.textContent = encodeURIComponent(JSON.stringify(results)); document.body.append(pre);
+      };</script>`);
+    const dom = execFileSync(chrome, ['--headless','--disable-gpu','--virtual-time-budget=2500',
+      '--dump-dom', pathToFileURL(out).href], { encoding:'utf8', stdio:['ignore','pipe','pipe'], maxBuffer: 32*1024*1024, timeout:30000 });
+    const match = dom.match(/<pre id="diag">([^<]+)<\/pre>/);
+    const results = match && JSON.parse(decodeURIComponent(match[1]));
+    if (!results || results.length !== scenes.length) throw Error('量测结果缺失');
+    console.log(version, `${w}x${h}`, results.map((errors,i) => {
+      if (errors.length) failed++;
+      return scenes[i] + ':' + (errors.join(',') || '✓');
+    }).join(' '));
+  }
+} finally {
+  fs.rmSync(dir, { recursive:true, force:true });
+}
+console.log(`${versions.length * sizes.length * scenes.length} 项，${failed} 项失败`);
+process.exitCode = failed ? 1 : 0;

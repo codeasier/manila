@@ -23,7 +23,8 @@ const T = {
   stepGap: 60, // 相邻两格之间的呼吸
   drop: 420, // 米宝落下
   float: 1250, // 飘字
-  banner: 1150, // 阶段横幅
+  banner: 720,
+  arrivalGap: 120,
   gap: 200, // 步骤间隔
   payout: 300, // 单笔收益到账
   arrive: 700, // 到港反馈
@@ -32,23 +33,14 @@ const T = {
   board: 620, // 海盗登船
   promote: 560, // 副手升任船长
   price: 640, // 涨价
-  // 玩家操作的整屏播报：先让人看清「谁做了什么」，再放过渡动画。
-  // 停留 1.5s（需求：播报要停留 1–2 秒），够读完「谁 + 做了什么 + 细节」三行。
-  announce: 1500,
-  announceGap: 140,
-  // 「轮到某位玩家」整屏过场的停留时长（与播报同一档）
+  // 只有本人回合保留整屏提示
   turnCue: 1500
 };
 
-/**
- * 会整屏播报的「玩家操作」事件。
- *
- * 播报只在画面上停留 1.5s，不进历史记录，所以只放「桌上所有人都看得到」的动作。
- */
+// 普通动作只走棋盘反馈和已有日志。
 const ANNOUNCE_TYPES = [
-  'BID', 'PASS_AUCTION', 'BUY_SHARE', 'SKIP_SHARE', 'LOAD_CARGO', 'PLACE_SHIPS',
-  'PLACE', 'PASS_PLACE', 'ROLL',
-  'PIRATE_BOARD', 'PIRATE_SKIP', 'PIRATE_DECIDE', 'PILOT_MOVE', 'PILOT_SKIP'
+  'AUCTION_WON', 'AUCTION_NO_BID', 'ARRIVE', 'DOCK', 'PLUNDER',
+  'PIRATE_BOARD', 'PIRATE_DECIDE', 'PILOT_MOVE'
 ];
 
 /**
@@ -58,7 +50,7 @@ const ANNOUNCE_TYPES = [
  */
 const PRIVATE_TYPES = ['MORTGAGE', 'REDEEM', 'BLIND_PASSENGER'];
 
-/** 这批事件里有没有需要整屏播报的操作（供页面决定要不要播） */
+/** 这批事件里有没有关键横幅 */
 function willAnnounce(events) {
   return (events || []).some((ev) => ev && ANNOUNCE_TYPES.indexOf(ev.type) >= 0);
 }
@@ -66,18 +58,6 @@ function willAnnounce(events) {
 /** 货物名，容错：拿不到就返回「—」，绝不抛错打断整条时间轴 */
 function goodsText(g) {
   return g && R.GOODS[g] ? R.GOODS[g].name : '—';
-}
-
-/** 点位的中文名（与引擎日志口径一致） */
-function spotText(spot) {
-  if (!spot) return '';
-  if (spot.kind === 'cargo') return `${goodsText(spot.goods)}货舱`;
-  if (spot.kind === 'harbor') return `港口 ${spot.key}`;
-  if (spot.kind === 'dock') return `船坞 ${spot.key}`;
-  if (spot.kind === 'pirate') return (R.PIRATE.slots.find((x) => x.key === spot.key) || {}).name || '海盗船';
-  if (spot.kind === 'pilot') return (R.PILOT[spot.key] || {}).name || '领航员';
-  if (spot.kind === 'insurance') return R.INSURANCE.name;
-  return spot.kind;
 }
 
 /** 某条航线上的货物名，容错：航线不存在时返回「—」 */
@@ -100,38 +80,25 @@ function describe(ev, game) {
   if (!ev || PRIVATE_TYPES.indexOf(ev.type) >= 0) return null;
   const lane = (n) => laneGoods(game, n);
   switch (ev.type) {
-    case 'BID':
-      return { title: '竞拍出价', detail: `${ev.amount} 比索`, tone: 'gold' };
-    case 'PASS_AUCTION':
-      return { title: '放弃出价', detail: '', tone: 'dim' };
-    case 'BUY_SHARE':
-      return { title: '买入股票', detail: `${goodsText(ev.goods)} · ${ev.price} 比索`, tone: 'gold' };
-    case 'SKIP_SHARE':
-      return { title: '不买股票', detail: '', tone: 'dim' };
-    case 'LOAD_CARGO': {
-      const list = Array.isArray(ev.goods) ? ev.goods : (ev.goods ? [ev.goods] : []);
-      return { title: '装货上船', detail: list.map(goodsText).join(' · '), tone: 'gold' };
+    case 'AUCTION_WON':
+      return { title: '当选港务长', detail: `${ev.price} 比索` };
+    case 'AUCTION_NO_BID':
+      return { title: '港务长连任', detail: '无人出价' };
+    case 'ARRIVE': {
+      const ships = ev.arrivals || [ev];
+      return { title: ships.length > 1 ? `${ships.length} 艘船到港` : '船只到港',
+        detail: ships.map(s => goodsText(s.goods) + (s.berth || '')).join(' · ') };
     }
-    case 'PLACE_SHIPS':
-      return { title: '摆船', detail: `起点 ${(ev.starts || []).join(' / ')}`, tone: 'gold' };
-    case 'PLACE':
-      return {
-        title: '放置帮众',
-        detail: spotText(ev.spot) + (ev.cost > 0 ? ` · 花费 ${ev.cost}` : ''),
-        tone: 'act'
-      };
-    case 'PASS_PLACE':
-      return { title: '本轮不放', detail: ev.locked ? '本航程不能再放' : '', tone: 'dim' };
-    case 'ROLL':
-      return { title: '掷骰移船', detail: '', tone: 'gold' };
+    case 'DOCK':
+      return { title: '进入船坞', detail: goodsText(ev.goods) };
+    case 'PLUNDER':
+      return { title: '海盗劫掠', detail: goodsText(ev.goods) };
     case 'PIRATE_BOARD':
       return {
         title: ev.ejected ? '挤掉帮众登船' : '海盗登船',
         detail: `${lane(ev.lane)}船`,
         tone: 'pirate'
       };
-    case 'PIRATE_SKIP':
-      return { title: '海盗不登船', detail: '', tone: 'dim' };
     case 'PIRATE_DECIDE':
       return {
         title: '决定被劫船只去向',
@@ -146,11 +113,30 @@ function describe(ev, game) {
           .join(' · '),
         tone: 'pilot'
       };
-    case 'PILOT_SKIP':
-      return { title: '领航员不动', detail: '', tone: 'dim' };
     default:
       return null;
   }
+}
+
+// 仅合并相邻到港，不跨越其他决策，也不改写引擎事件。
+function batches(events) {
+  const result = [];
+  for (const ev of events || []) {
+    if (!ev || PRIVATE_TYPES.includes(ev.type)) continue;
+    const last = result[result.length - 1];
+    if (ev.type !== 'ARRIVE') result.push(ev);
+    else if (last && last.type === 'ARRIVE') last.arrivals.push(ev);
+    else result.push({ type: 'ARRIVE', arrivals: [ev] });
+  }
+  return result;
+}
+
+function banner(steps, disp, t, text, sub) {
+  const key = ++disp.seq;
+  steps.push({ t, fn: () => { disp.banner = { key, text, sub }; } });
+  steps.push({ t: t + T.banner, fn: () => {
+    if (disp.banner && disp.banner.key === key) disp.banner = null;
+  } });
 }
 
 const LANE_X = [L.laneCenterX(0), L.laneCenterX(1), L.laneCenterX(2)];
@@ -158,9 +144,7 @@ const LANE_X = [L.laneCenterX(0), L.laneCenterX(1), L.laneCenterX(2)];
 /** 阶段横幅：只在阶段真正切换时出现，避免每次行动都刷一条横幅打断视线 */
 const BANNER_PHASES = {
   AUCTION: '竞标港务长',
-  HM_BUY_SHARE: '港务长履职',
   PLACE: '放置手下',
-  MOVE: '掷骰移船',
   PIRATE_BOARD: '海盗登船',
   PILOT: '领航员领航',
   PIRATE_PLUNDER: '海盗劫掠',
@@ -230,47 +214,15 @@ function buildTimeline(opts) {
       disp.tilt[ev.lane] = false;
     });
     at(t + delay + 820, () => {
-      disp.sailing = null;
+      if (disp.sailing === ev.lane) disp.sailing = null;
       disp.wake[ev.lane] = false;
       ripple(L.berthCenterX(kind,key), L.berthCenterY(kind,key), kind === 'harbor' ? 'arrive' : 'place');
     });
-    t += delay + 1160;
   };
-  /**
-   * 玩家操作的整屏播报。
-   *
-   * 文案统一走模块级 describe()：完整时间轴与「只播报」时间轴共用同一份，
-   * 不会各写一份后漂移。返回 null 的事件（系统结果 / 私密操作）直接跳过。
-   *
-   * @returns {boolean} 这个事件是否播报了（播报了就顺延时间轴）
-   */
-  const announce = (ev) => {
-    const text = describe(ev, game);
-    if (!text) return false;
-    disp.seq += 1;
-    const key = disp.seq;
-    at(t, () => {
-      // who 在调用时就取好：事件可能缺 seat（重放或测试构造的事件），
-      // 那时不能去读 players[undefined].name
-      disp.announce = {
-        key,
-        who: ev.seat === undefined || ev.seat === null ? '' : name(ev.seat),
-        title: text.title,
-        detail: text.detail || '',
-        tone: text.tone || 'act'
-      };
-    });
-    at(t + T.announce, () => {
-      if (disp.announce && disp.announce.key === key) disp.announce = null;
-    });
-    t += T.announce + T.announceGap;
-    return true;
-  };
-
-  events.forEach((ev) => {
+  let bannerEnd = 0;
+  batches(events).forEach((ev) => {
     if (opts.cue && opts.cues[ev.type]) at(t, () => opts.cue(ev.type));
-    // 先播报：这一步是玩家自己做的决定（私密操作与系统结果不会播报）
-    announce(ev);
+    if (eventBanner(steps, disp, game, t, ev)) bannerEnd = t + T.banner;
     switch (ev.type) {
       // ---------------- 拍卖 ----------------
       case 'BID': {
@@ -291,7 +243,6 @@ function buildTimeline(opts) {
 
       case 'AUCTION_WON': {
         at(t, () => {
-          float(50, 30, `${name(ev.seat)} 当选港务长`, 'arrive');
           if (ev.price > 0) float(50, 34, `-${ev.price}`, 'cost');
           flashSeat(ev.seat);
         });
@@ -300,9 +251,6 @@ function buildTimeline(opts) {
       }
 
       case 'AUCTION_NO_BID': {
-        at(t, () => {
-          float(50, 30, '无人出价，港务长连任', 'pass');
-        });
         t += T.gap * 2;
         break;
       }
@@ -368,14 +316,6 @@ function buildTimeline(opts) {
         break;
       }
 
-      case 'BLIND_PASSENGER': {
-        at(t, () => {
-          float(50, 36, `${name(ev.seat)} 以盲乘客身份放置`, 'pass');
-        });
-        t += T.gap;
-        break;
-      }
-
       // ---------------- 掷骰移船 ----------------
       case 'ROLL': {
         const before = ev.from || disp.shipPos.slice();
@@ -432,14 +372,17 @@ function buildTimeline(opts) {
       }
 
       case 'ARRIVE': {
-        const a = L.ANCHOR.lane[ev.lane];
-        at(t, () => {
-          disp.bump[ev.lane] = true;
-          ripple(a.x, L.cellY(13, 'center'), 'arrive');
-          float(a.x, L.cellY(13, 'center'), `${goodsName(ev.goods)}到港 ${ev.berth}`, 'arrive');
+        ev.arrivals.forEach((ship, i) => {
+          const delay = i * T.arrivalGap;
+          const lane = ship.lane;
+          at(t + delay, () => {
+            disp.bump[lane] = true;
+            ripple(L.ANCHOR.lane[lane].x, L.cellY(13, 'center'), 'arrive');
+          });
+          at(t + delay + 520, () => { disp.bump[lane] = false; });
+          sail(ship, 'harbor', delay + 380);
         });
-        at(t + 520, () => { disp.bump[ev.lane] = false; });
-        sail(ev, 'harbor', 380);
+        t += (ev.arrivals.length - 1) * T.arrivalGap + 380 + 820 + T.gap;
         break;
       }
 
@@ -458,6 +401,7 @@ function buildTimeline(opts) {
         });
         at(t + 560, () => { disp.shake[ev.lane] = false; });
         sail(ev, 'dock', 580);
+        t += 580 + 820 + T.gap;
         break;
       }
 
@@ -639,25 +583,6 @@ function buildTimeline(opts) {
         break;
       }
 
-      // ---------------- 借款 ----------------
-      case 'MORTGAGE': {
-        at(t, () => {
-          float(50, 60, `${name(ev.seat)} 抵押${goodsName(ev.goods)} +${ev.amount}`, 'gain');
-          flashSeat(ev.seat);
-        });
-        t += T.gap;
-        break;
-      }
-
-      case 'REDEEM': {
-        at(t, () => {
-          float(50, 60, `${name(ev.seat)} 赎回${goodsName(ev.goods)}`, 'cost');
-          flashSeat(ev.seat);
-        });
-        t += T.gap;
-        break;
-      }
-
       // ---------------- 轮次切换（不产生动画，仅推进时间轴）----------------
       case 'AUCTION_TURN':
       case 'PLACE_ROUND':
@@ -681,29 +606,14 @@ function buildTimeline(opts) {
         }
         break;
     }
+    t = Math.max(t, bannerEnd);
   });
 
-  // 阶段横幅：只在阶段真正切换时出现
-  //
-  // ⚠️ 横幅必须排在播报之后。两者都是屏幕中央的大字，同时出现会叠成一团：
-  //   先播报「谁做了什么」，播完再打「现在进入什么阶段」。
-  // 所以这里不再 unshift 到 t=0，而是接在整条时间轴末尾。
+  // 已播关键结果时不追加阶段横幅。
   const phaseAfter = opts.phaseAfter;
   const bannerText = ['PRICE_UP','GAME_OVER'].includes(phaseAfter) ? '' : BANNER_PHASES[phaseAfter];
-  if (bannerText && phaseAfter !== opts.phaseBefore && steps.length) {
-    const start = Math.max(0, t);
-    steps.push({
-      t: start,
-      fn: () => {
-        disp.seq += 1;
-        disp.banner = { key: disp.seq, text: bannerText, sub: `第 ${opts.voyage} 航程` };
-      }
-    });
-    steps.push({
-      t: start + T.banner,
-      fn: () => { disp.banner = null; }
-    });
-    t = start + T.banner + T.gap;
+  if (!bannerEnd && bannerText && phaseAfter !== opts.phaseBefore && steps.length) {
+    banner(steps, disp, t, bannerText, `第 ${opts.voyage} 航程`);
   }
 
   steps.sort((a, b) => a.t - b.t);
@@ -711,51 +621,21 @@ function buildTimeline(opts) {
   return { steps, total, clearSeats };
 }
 
-/**
- * 只播报、不放动画的时间轴。
- *
- * 两种场景会走这里：
- *   · 动画关掉了（设置里关 / 链接带 anim=0）—— 但「谁做了什么」仍然要全屏告知，
- *     以前这种模式下操作只会进那行小日志，玩家完全看不出别人做了什么；
- *   · 联机重放一条不含动画事件的动作（原先直接 render，等于静默）。
- *
- * 与 buildTimeline 共用 describe() 的文案，所以口径完全一致；区别只是不排任何
- * 飘字 / 涟漪 / 骰子步骤，也不打阶段横幅（那是动画的一部分）。
- *
- * @param {object} opts { events, disp, game }
- * @returns {{steps: Array<{t:number, fn:function}>, total: number, clearSeats: function}}
- */
+function eventBanner(steps, disp, game, t, ev) {
+  const text = describe(ev, game);
+  if (!text) return false;
+  const player = game.players[ev.seat];
+  banner(steps, disp, t, text.title, [player && player.name, text.detail].filter(Boolean).join(' · '));
+  return true;
+}
+
+// 精简播放：只保留关键横幅。
 function buildAnnounceTimeline(opts) {
   const { events, disp, game } = opts;
   const steps = [];
   let t = 0;
-  const name = (seat) => game.players[seat].name;
-
-  (events || []).forEach((ev) => {
-    const text = describe(ev, game);
-    if (!text) return;
-    disp.seq += 1;
-    const key = disp.seq;
-    const at = t;
-    steps.push({
-      t: at,
-      fn: () => {
-        disp.announce = {
-          key,
-          who: ev.seat === undefined || ev.seat === null ? '' : name(ev.seat),
-          title: text.title,
-          detail: text.detail || '',
-          tone: text.tone || 'act'
-        };
-      }
-    });
-    steps.push({
-      t: at + T.announce,
-      fn: () => {
-        if (disp.announce && disp.announce.key === key) disp.announce = null;
-      }
-    });
-    t += T.announce + T.announceGap;
+  batches(events).forEach((ev) => {
+    if (eventBanner(steps, disp, game, t, ev)) t += T.banner;
   });
 
   steps.sort((a, b) => a.t - b.t);

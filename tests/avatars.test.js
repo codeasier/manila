@@ -80,7 +80,7 @@ ok('空席位不输出 meepleSrc（模板 wx:if="{{item.seat !== null}}" 另一�
 });
 
 console.log('二、操作弹窗要能看到自己的持股');
-ok('买股票阶段：每个选项带「我有 N 张」，页头有持股摘要', () => {
+ok('买股票阶段：选项显示「持N张」（含抵押），页头有持股摘要', () => {
   const g = E.createGame({ playerCount: 4, seed: 7 });
   g.phase = E.PHASE.HM_BUY_SHARE;
   g.harborMaster = 0;
@@ -88,16 +88,14 @@ ok('买股票阶段：每个选项带「我有 N 张」，页头有持股摘要'
   g.players[0].cash = 20;
   const p = P.buildPanel(baseState, { game: g, turnSeat: 0, isMyTurn: true, me: 0 });
   assert.equal(p.panelType, 'buyShare');
-  assert.ok(/持股 3 张/.test(p.holdSummary), '摘要应给总持股数，实际：' + p.holdSummary);
+  assert.equal(p.holdSummary, '持股 3 张 · 现金 20₱');
   const items = p.choiceGroups[0].items;
   const silk = items.find((i) => i.v === 'silk');
   const jade = items.find((i) => i.v === 'jade');
   const gin = items.find((i) => i.v === 'ginseng');
-  assert.ok(/我有2张/.test(silk.sub), '已持丝绸 2 张（含已抵押），实际：' + silk.sub);
-  assert.ok(/我有1张/.test(jade.sub), '已持玉 1 张，实际：' + jade.sub);
-  assert.ok(/我有0张/.test(gin.sub), '未持人参应显示 0，实际：' + gin.sub);
-  // 原逻辑的「剩N」仍要保留（市场剩余张数）
-  assert.ok(/剩/.test(silk.sub), '市场剩余张数不能丢：' + silk.sub);
+  assert.equal(silk.sub, `5₱ · 剩${g.market.silk} · 持2张`, '丝绸应显示市场余量，持股含已抵押的 1 张');
+  assert.ok(/ · 持1张$/.test(jade.sub), '已持玉 1 张，实际：' + jade.sub);
+  assert.ok(/ · 持0张$/.test(gin.sub), '未持人参应显示 0，实际：' + gin.sub);
 });
 
 ok('买股票阶段：摘要只算自己（me）的持股，不串到别人身上', () => {

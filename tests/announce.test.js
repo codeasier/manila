@@ -2,8 +2,8 @@
  * 玩家操作播报 + 回合过场
  *
  * 覆盖两件事：
- *   1. 每个玩家操作都先播报「谁做了什么」，再播过渡动画；
- *   2. 轮到某位玩家时打过场，同一人连续行动不重复打。
+ *   1. 普通操作局部反馈，关键事件短横幅；
+ *   2. 只在本人回合打过场，同一人连续行动不重复打。
  */
 const assert = require('assert');
 const E = require('../manila-independent/engine/engine');
@@ -31,7 +31,8 @@ function run(events, phaseBefore, phaseAfter) {
   const announced = [];
   plan.steps.slice().sort((a, b) => a.t - b.t).forEach((s) => {
     s.fn();
-    if (disp.announce) announced.push({ t: s.t, a: Object.assign({}, disp.announce) });
+    assert.strictEqual(disp.announce, null);
+    if (disp.banner && !announced.includes(disp.banner)) announced.push(disp.banner);
   });
   return { plan, disp, announced };
 }
@@ -64,39 +65,63 @@ function test(name, fn) {
 console.log('\n一、只播报公开操作');
 for (const type of ['MORTGAGE', 'REDEEM', 'BLIND_PASSENGER']) {
   test(`${type} 不公开播报`, () => {
-    const { announced } = run([{ type, seat: 2, goods: 'silk', amount: 12 }]);
+    const { announced, plan } = run([{ type, seat: 2, goods: 'silk', amount: 12 }]);
+    assert.strictEqual(plan.total, 0);
     assert.strictEqual(announced.length, 0);
   });
 }
-cases.forEach(([type, extra, title, tone]) => {
+cases.forEach(([type, extra, title]) => {
   test(`${type} → 「${title}」`, () => {
-    const { announced } = run([Object.assign({ type }, extra)]);
-    assert.ok(announced.length >= 1, '应有播报');
-    const first = announced[0];
-    assert.strictEqual(first.a.title, title, `播报标题应为 ${title}`);
-    assert.strictEqual(first.a.tone, tone, `色调应为 ${tone}`);
-    assert.strictEqual(first.a.who, g.players[extra.seat].name, '应带上操作者名字');
+    const events = [Object.assign({ type }, extra)];
+    const { announced, disp } = run(events);
+    const key = ['PIRATE_BOARD', 'PIRATE_DECIDE', 'PILOT_MOVE'].includes(type);
+    assert.strictEqual(TL.willAnnounce(events), key);
+    assert.strictEqual(announced.length, Number(key));
+    assert.strictEqual(disp.banner, null);
+    if (key) {
+      assert.strictEqual(announced[0].text, title);
+      assert.ok(announced[0].sub.includes(g.players[extra.seat].name));
+    } else assert.strictEqual(TL.buildAnnounceTimeline({ events, disp, game: g }).total, 0);
   });
 });
 
-console.log('\n二、播报先于过渡动画');
-test('ROLL：播报结束时刻早于骰子落定', () => {
-  const { plan, announced } = run([{ type: 'ROLL', seat: 0, dice: [1, 2, 3], from: [0, 0, 0], to: [1, 2, 3] }]);
-  const settle = plan.steps.find((s) => /diceStage = false/.test(String(s.fn)));
-  assert.ok(settle, '应有骰子落定步骤');
-  const announceEnd = announced[0].t + TL.T.announce;
-  assert.ok(announceEnd <= settle.t, `播报（${announceEnd}ms）应不晚于骰子落定（${settle.t}ms）`);
+console.log('\n二、局部反馈与批量到港');
+test('三船到港只响一次，依序进泊位，最后一船完成后才结束', () => {
+  const events = [2, 0, 1].map((lane, i) => ({type:'ARRIVE', lane, goods:['jade','silk','ginseng'][i], berth:'ABC'[i]}));
+  const disp = mkDisp();
+  const sounds = [], starts = [], seen = [];
+  const plan = TL.buildTimeline({events, disp, game:g, cues:{ARRIVE:true}, cue:type=>sounds.push(type)});
+  for (const s of plan.steps) {
+    const previous = disp.sailing;
+    s.fn();
+    if (disp.banner && !seen.includes(disp.banner)) seen.push(disp.banner);
+    if (disp.sailing != null && previous !== disp.sailing) starts.push([disp.sailing, s.t]);
+  }
+  assert.strictEqual(JSON.stringify(sounds), '["ARRIVE"]');
+  assert.strictEqual(seen.length, 1);
+  assert.ok(seen[0].text.includes('3'));
+  assert.strictEqual(starts.map(x=>x[0]).join(), '2,0,1');
+  assert.strictEqual(starts[1][1]-starts[0][1], 120);
+  assert.strictEqual(starts[2][1]-starts[1][1], 120);
+  assert.ok(plan.total >= starts[2][1]+820 && plan.total < 1800);
+  assert.ok(!disp.wake.some(Boolean) && !Object.values(disp.pendingPort).some(Boolean));
+  const quick = TL.buildAnnounceTimeline({events, disp, game:g});
+  assert.strictEqual(quick.steps.length, 2);
+  quick.steps[0].fn();
+  assert.strictEqual(disp.banner.sub, seen[0].sub);
+  assert.ok(quick.total < 1000);
 });
 
-test('PLACE：播报期间船位不提前变化', () => {
-  const { announced } = run([{ type: 'PLACE', seat: 1, spot: { kind: 'cargo', goods: 'ginseng' }, cost: 1, lane: 0, slot: 0 }]);
-  assert.ok(announced.length >= 1);
-  assert.ok(announced[0].t === 0, '播报应在时间轴起点');
+test('PLACE：保留落点和费用反馈', () => {
+  const { disp } = run([{ type: 'PLACE', seat: 1, spot: { kind: 'cargo', goods: 'ginseng' }, cost: 1, lane: 0, slot: 0 }]);
+  assert.strictEqual(disp.ripples.length, 1);
+  assert.strictEqual(disp.floats[0].text, '-1');
 });
 
 test('播报播完会自己消失', () => {
-  const { disp } = run([{ type: 'BID', seat: 1, amount: 5 }]);
-  assert.strictEqual(disp.announce, null, '时间轴跑完后播报应已收起');
+  const { disp, announced } = run([{ type: 'AUCTION_WON', seat: 1, price: 5 }]);
+  assert.strictEqual(announced.length, 1);
+  assert.strictEqual(disp.banner, null);
 });
 
 console.log('\n三、容错');
@@ -117,11 +142,11 @@ test('播报不依赖事件里的 seat / goods 形状', () => {
   probe({ type: 'PILOT_MOVE', moves: [{ lane: 9, delta: 1 }] });
 });
 
-test('系统结算类事件不播报', () => {
+test('收益只局部显示，劫掠、到港和进坞有横幅', () => {
   ['CARGO_PAYOUT', 'HARBOR_PAYOUT', 'DOCK_PAYOUT', 'PRICE_UP', 'PLUNDER', 'ARRIVE', 'DOCK']
     .forEach((type) => {
       const { announced } = run([{ type, seat: 0, lane: 0, goods: 'jade', amount: 6, each: 3, price: 10, berth: 'A', pirates: [0] }]);
-      assert.strictEqual(announced.length, 0, `${type} 不该播报（它本身就是结果反馈）`);
+      assert.strictEqual(announced.length, Number(['PLUNDER','ARRIVE','DOCK'].includes(type)));
     });
 });
 
@@ -171,20 +196,17 @@ function toTurn(seat) {
   return gg;
 }
 
-test('轮到某位玩家时打过场，并带上名字与阶段', () => {
+test('其他玩家不打过场', () => {
   const gg = toTurn(1);
   assert.strictEqual(E.currentSeat(gg), 1, '应是 1 号的回合');
   page.me = 0;
-  assert.strictEqual(page.showTurnCue(), true, '应放过场');
-  assert.ok(page.disp.turnCue, '显示层应有 turnCue');
-  assert.strictEqual(page.disp.turnCue.who, gg.players[1].name);
-  assert.ok(page.disp.turnCue.what.length > 0, '应写明要做什么');
-  assert.strictEqual(page.disp.turnCue.mine, false, '不是我的回合');
+  assert.strictEqual(page.showTurnCue(), false);
+  assert.strictEqual(page.disp.turnCue, null);
 });
 
 test('同一回合不重复打过场', () => {
   const gg = toTurn(1);
-  page.me = 0;
+  page.me = 1;
   assert.strictEqual(page.showTurnCue(), true);
   assert.strictEqual(page.showTurnCue(), false, '同一 voyage+phase+seat 只打一次');
   assert.strictEqual(page.showTurnCue(), false);
@@ -201,8 +223,8 @@ test('轮到自己时过场标记 mine 并震动', () => {
 
 test('换人后重新打过场', () => {
   const gg = toTurn(1);
-  page.me = 0;
-  assert.strictEqual(page.showTurnCue(), true);
+  page.me = 2;
+  assert.strictEqual(page.showTurnCue(), false);
   // 推进到下一个人的回合
   E.apply(gg, { type: 'BID', seat: 1, amount: 1 });
   assert.strictEqual(E.currentSeat(gg), 2, '应轮到 2 号');
@@ -218,6 +240,68 @@ test('结算与终局阶段不打过场', () => {
   assert.strictEqual(page.showTurnCue(), false, '结算阶段不该打过场');
   gg.phase = E.PHASE.GAME_OVER;
   assert.strictEqual(page.showTurnCue(), false, '终局不该打过场');
+});
+
+function scheduler(online) {
+  const p = Object.create(page);
+  p.game = E.createGame({playerCount:4, seed:9, firstBidder:0});
+  p.me = 0;
+  p.data = {online, clockLimit:30, isMyTurn:true};
+  p.animOn = false;
+  p.busy = false;
+  p.replayed = 0;
+  p.timers = [];
+  p.resetDisp = () => { p.disp = mkDisp(); };
+  p.resetDisp();
+  p.later = (fn, ms) => {
+    const id = {fn, ms};
+    p.timers.push(id);
+    return id;
+  };
+  p.render = () => {
+    p.data.isMyTurn = E.currentSeat(p.game) === p.me;
+    p.syncClock();
+  };
+  p.pumps = 0;
+  p.pump = p.driveOnlineAI = () => { p.pumps++; p.render(); };
+  return p;
+}
+
+test('跳过到港后恢复计时，过期回调不重复推进', () => {
+  const p = scheduler(false);
+  try {
+    p.render();
+    assert.ok(p.clockEnd);
+    p.playEvents([{type:'ARRIVE', lane:0, goods:'jade', berth:'A'}]);
+    assert.ok(p.busy && !p.clockEnd);
+    const stale = p.timers.slice();
+    p.skipAnimation();
+    stale.forEach(t => t.fn());
+    assert.ok(!p.busy && !p.playingEvents && p.clockEnd);
+    assert.strictEqual(p.pumps, 1);
+    assert.strictEqual(p.disp.banner, null);
+  } finally { p.stopClock(); }
+});
+
+test('关闭动画普通竞价立即推进，不锁输入', () => {
+  const p = scheduler(false);
+  assert.strictEqual(p.commit({type:'BID', seat:0, amount:1}), true);
+  assert.strictEqual(p.pumps, 1);
+  assert.ok(!p.busy && !p.playingEvents);
+});
+
+test('联机精简横幅期间的新动作在跳过后继续重放', () => {
+  const p = scheduler(true);
+  p.me = 3;
+  const rows = [0,1,2,3].map((seat,i)=>({seq:i+1, seat, action:i ? {type:'PASS_AUCTION'} : {type:'BID',amount:1}}));
+  p.applyRemote(rows);
+  assert.ok(p.busy && p.playingEvents);
+  p.applyRemote([{seq:5,seat:0,action:{type:'SKIP_SHARE'}}]);
+  assert.strictEqual(p.replayed, 4);
+  p.skipAnimation();
+  assert.strictEqual(p.replayed, 5);
+  assert.strictEqual(p.pumps, 1);
+  assert.ok(!p.busy && !p.playingEvents);
 });
 
 console.log('\n' + '='.repeat(50));

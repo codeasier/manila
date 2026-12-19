@@ -3,7 +3,7 @@
            → 操作区（选项 + 主按钮）→ 系统消息 → 我的资产
      牌桌内所有元素用百分比定位，坐标来自 layout.js 注入的 CSS 变量，随容器自适应 -->
 <view wx:if="{{online && !ready}}" class="actbtn actbtn--blue" bindtap="onExit">正在同步好友对局 · 点击退出</view>
-<view wx:else class="game" catchtouchmove="noop" style="--status-bar: {{statusBarHeight}}px; --safe-bottom: {{safeBottom}}px;">
+<view wx:else class="game {{reducedMotion ? 'reduced-motion' : ''}}" bindtap="closePlayer" catchtouchmove="noop" style="--status-bar: {{statusBarHeight}}px; --safe-bottom: {{safeBottom}}px;">
   <view wx:if="{{ruleHint}}" class="rule-hint">{{ruleHint}}</view>
 
   <!-- ============ 顶部 HUD：阶段浮雕卡 + 行情与玩家栏 ============
@@ -12,15 +12,15 @@
     <view class="topbar__bg"></view>
     <view class="topbar__inner">
       <!-- 左：深青金边浮雕状态卡（小舵轮 + 主标题 + 副标题 + 呼吸灯） -->
-      <view class="stagecard" bindtap="openRules" aria-label="查看当前阶段规则">
+      <view class="stagecard" bindtap="openRules" aria-role="button" aria-label="{{stageTitle}}，{{awayHint || stageSub}}，{{turnClock.text || ''}}，查看当前阶段规则">
         <view class="stagecard__wheel"></view>
         <view class="stagecard__body">
           <text class="stagecard__t">{{stageTitle}}</text>
           <view class="stagecard__row">
             <text class="stagecard__s">{{awayHint || stageSub}}</text>
             <!-- 当前回合倒计时：轮次播报里直接给数字，不必去底栏找 -->
-            <view wx:if="{{turnClock.text}}" class="turnclock {{turnClock.cls}}">
-              <view wx:if="{{turnClock.live}}" class="turnclock__dot"></view>
+            <view wx:if="{{turnClock.text}}" class="turnclock {{turnClock.cls}} {{turnClock.live ? 'is-live' : ''}} {{turnClock.live && clockLeft <= 3 ? 'is-critical' : (turnClock.live && clockLeft <= 5 ? 'is-warning' : '')}}">
+              <view wx:if="{{turnClock.live}}" aria-hidden="true" class="turnclock__dot"></view>
               <text class="turnclock__t">{{turnClock.text}}</text>
             </view>
             <view wx:if="{{stageLive}}" class="livepill">
@@ -54,7 +54,7 @@
     <!-- 玩家状态条：阵营色卡片 + 港务长徽章 -->
     <view class="seats">
       <view
-        wx:for="{{seats}}" data-index="{{index}}" bindtap="showPlayer"
+        wx:for="{{seats}}" data-index="{{index}}" catchtap="showPlayer"
         wx:key="seat"
         class="seat {{item.isTurn ? 'is-turn' : ''}} {{item.isMe ? 'is-me' : ''}} {{item.flash ? 'is-flash' : ''}}"
         style="--s-mid: {{item.mid}}; --s-deep: {{item.deep}}; --s-bright: {{item.bright}};"
@@ -70,6 +70,16 @@
         <text wx:if="{{item.isHM}}" class="seat__hm">港务长</text>
         <text wx:elif="{{item.passed}}" class="seat__tag">弃</text>
         <text wx:elif="{{online && autoSeats[item.seat]}}" class="seat__tag seat__tag--auto">托管</text>
+        <block wx:if="{{playerTip && playerTip.seat === item.seat}}">
+          <view class="seat-tip" catchtap="noop" style="left:{{playerTip.anchor}}%;transform:translateX(-{{playerTip.anchor}}%);">
+            <view class="seat-tip__title">
+              <text class="seat-tip__name">{{item.seat + 1}}号 {{item.name}}</text>
+              <text> · {{playerTip.kind}}{{item.isHM ? ' · 港务长' : ''}}{{item.isTurn ? ' · 行动中' : ''}}{{online && away[item.seat] ? ' · 离线' : ''}}{{(online ? autoSeats[item.seat] || (item.isMe && meAuto) : item.isMe && autoPlaying) ? ' · 托管' : ''}}</text>
+            </view>
+            <text>现金 {{item.cash}} ₱ · 可用帮众 {{item.accomplices}} · 持股 {{item.shareCount}} · 已抵押 {{item.mortgagedCount}}</text>
+          </view>
+          <view class="seat-tip__arrow"></view>
+        </block>
       </view>
     </view>
   </view>
@@ -79,7 +89,8 @@
        图按宽度铺满、按「航道贴底」定位（CSS 的 top 偏移），
        所以下面的元素都用「背景图内百分比」定位，由 layout.js 注入 CSS 变量。 -->
   <view class="board" style="{{boardStyle}}">
-    <view class="camera {{panelType === 'place' && isMyTurn && !busy ? 'placing' : ''}}" style="{{cameraStyle}}"
+    <text wx:if="{{boardZoom === 'overview'}}" class="zoom-hint">全览 · 放大后可点选</text>
+    <view class="camera zoom-{{boardZoom}} {{panelType === 'place' && isMyTurn && !busy ? 'placing' : ''}}" style="{{cameraStyle}}"
       bindtouchstart="startBoardTouch" catchtouchmove="moveBoardTouch" bindtouchend="endBoardTouch" bindtouchcancel="cancelBoardTouch">
     <!-- .map 与背景图同尺寸（宽 100%、高 177.78vw），所有元素都相对它定位，
          这样「背景图内百分比」才能正确换算成屏幕位置。 -->
@@ -106,36 +117,44 @@
     <view
       wx:for="{{harbor}}"
       wx:key="key"
-      class="berth berth--harbor berth--{{item.key}} {{item.legal ? 'is-legal' : ''}} {{item.occupied ? 'is-moored' : ''}} {{placement && placement.id === 'harbor' + item.key ? 'is-picked' : ''}}"
+      class="berth berth--harbor berth--{{item.key}} {{item.legal ? 'is-legal' : ''}} {{item.occupied ? 'is-moored' : ''}} {{placement && placement.id === 'harbor' + item.key ? 'is-picked' : ''}} {{rewardVoyage === voyage && rewardTarget === 'harbor' + item.key ? 'reward-pin' : ''}}"
       data-kind="harbor"
       data-key="{{item.key}}"
       bindtap="onSpotTap"
     >
       <image class="berth__img" src="{{item.plateSrc}}" mode="aspectFit" />
       <image wx:if="{{item.seat !== null}}" class="berth__meeple" src="{{item.meepleSrc}}" mode="aspectFit" />
+      <image wx:elif="{{item.legal}}" class="berth__meeple spot-preview" src="{{myMeepleSrc}}" mode="aspectFit" />
+      <text wx:if="{{item.needsMortgage}}" class="spot-loan">押</text>
+      <text wx:if="{{boardZoom === 'detail'}}" class="spot-info">付{{item.cost}} · 得{{item.reward}}</text>
       <text wx:if="{{item.legal && item.ev}}" class="ev {{item.evNeg ? 'ev--neg' : ''}}">{{item.ev}}</text>
     </view>
     <view
       wx:for="{{dock}}"
       wx:key="key"
-      class="berth berth--dock berth--{{item.key}} {{item.legal ? 'is-legal' : ''}} {{item.occupied ? 'is-moored' : ''}} {{placement && placement.id === 'dock' + item.key ? 'is-picked' : ''}}"
+      class="berth berth--dock berth--{{item.key}} {{item.legal ? 'is-legal' : ''}} {{item.occupied ? 'is-moored' : ''}} {{placement && placement.id === 'dock' + item.key ? 'is-picked' : ''}} {{rewardVoyage === voyage && rewardTarget === 'dock' + item.key ? 'reward-pin' : ''}}"
       data-kind="dock"
       data-key="{{item.key}}"
       bindtap="onSpotTap"
     >
       <image class="berth__img" src="{{item.plateSrc}}" mode="aspectFit" />
       <image wx:if="{{item.seat !== null}}" class="berth__meeple" src="{{item.meepleSrc}}" mode="aspectFit" />
+      <image wx:elif="{{item.legal}}" class="berth__meeple spot-preview" src="{{myMeepleSrc}}" mode="aspectFit" />
+      <text wx:if="{{item.needsMortgage}}" class="spot-loan">押</text>
+      <text wx:if="{{boardZoom === 'detail'}}" class="spot-info">付{{item.cost}} · 得{{item.reward}}</text>
       <text wx:if="{{item.legal && item.ev}}" class="ev {{item.evNeg ? 'ev--neg' : ''}}">{{item.ev}}</text>
     </view>
 
     <!-- 功能牌：保险（左）、金领 / 银领（右），尺寸与泊位铭牌一致 -->
     <view
-      class="sidecard sidecard--ins {{insurance.legal ? 'is-legal' : ''}} {{placement && placement.id === 'insurance' ? 'is-picked' : ''}}"
+      class="sidecard sidecard--ins {{insurance.legal ? 'is-legal' : ''}} {{placement && placement.id === 'insurance' ? 'is-picked' : ''}} {{rewardVoyage === voyage && rewardTarget === 'insurance' ? 'reward-pin' : ''}}"
       data-kind="insurance"
       bindtap="onSpotTap"
     >
       <image class="sidecard__img" src="/assets/game/ui/panel_insurance.png" mode="aspectFit" />
       <image wx:if="{{insurance.seat !== null}}" class="sidecard__meeple" src="{{insurance.meepleSrc}}" mode="aspectFit" />
+      <image wx:elif="{{insurance.legal}}" class="sidecard__meeple spot-preview" src="{{myMeepleSrc}}" mode="aspectFit" />
+      <text wx:if="{{boardZoom === 'detail'}}" class="spot-info">预收{{insurance.advance}} · 承赔</text>
       <text wx:if="{{insurance.legal && insurance.ev}}" class="ev ev--side {{insurance.evNeg ? 'ev--neg' : ''}}">{{insurance.ev}}</text>
     </view>
     <view
@@ -152,6 +171,9 @@
         mode="aspectFit"
       />
       <image wx:if="{{item.seat !== null}}" class="sidecard__meeple" src="{{item.meepleSrc}}" mode="aspectFit" />
+      <image wx:elif="{{item.legal}}" class="sidecard__meeple spot-preview" src="{{myMeepleSrc}}" mode="aspectFit" />
+      <text wx:if="{{item.needsMortgage}}" class="spot-loan">押</text>
+      <text wx:if="{{boardZoom === 'detail'}}" class="spot-info">{{item.name}} · 付{{item.cost}}</text>
       <text wx:if="{{item.legal && item.ev}}" class="ev ev--side {{item.evNeg ? 'ev--neg' : ''}}">{{item.ev}}</text>
     </view>
 
@@ -174,6 +196,9 @@
         <text wx:if="{{item.closed}}" class="pirate__cost pirate__cost--closed">✕</text>
         <text wx:else class="pirate__cost">{{item.cost}}</text>
       </view>
+      <image wx:if="{{item.legal && item.seat === null}}" class="pirate__meeple spot-preview" src="{{myMeepleSrc}}" mode="aspectFit" />
+      <text wx:if="{{item.needsMortgage}}" class="spot-loan">押</text>
+      <text wx:if="{{boardZoom === 'detail' && !item.closed}}" class="spot-info">{{item.name}} · 付{{item.cost}}</text>
       <text wx:if="{{item.legal && item.ev}}" class="ev {{item.evNeg ? 'ev--neg' : ''}}">{{item.ev}}</text>
     </view>
 
@@ -185,7 +210,7 @@
       <view
         wx:for="{{lanes}}"
         wx:key="lane"
-        class="shippos shippos--{{item.lane}} {{item.berthStyle ? 'moored' : ''}} {{item.sailing ? 'crossing' : ''}} {{item.turnClass}}"
+        class="shippos shippos--{{item.lane}} {{item.berthStyle ? 'moored' : ''}} {{item.sailing ? 'crossing' : ''}} {{item.turnClass}} {{rewardVoyage === voyage && rewardTarget === 'ship' + item.lane ? 'reward-pin' : ''}}"
         style="top: {{item.shipTop}}%;{{item.berthStyle}}"
       >
         <view
@@ -216,9 +241,12 @@
             >
               <view wx:if="{{slot.seat !== null}}" class="cslot__orb"></view>
               <text wx:else class="cslot__cost">{{slot.cost}}</text>
+              <image wx:if="{{slot.seat === null && item.previewSlot === slot.idx}}" class="cslot__preview spot-preview" src="{{myMeepleSrc}}" mode="aspectFit" />
             </view>
           </view>
           <!-- 船尾：货物利润（人机对战额外显示到港概率；玩家对战不给概率） -->
+          <text wx:if="{{item.needsMortgage}}" class="spot-loan">押</text>
+          <text wx:if="{{boardZoom === 'detail'}}" class="spot-info">{{item.name}} · {{item.pos}}格</text>
           <view class="ship__tag">
             <text class="ship__tag-t">{{item.tagText}}</text>
           </view>
@@ -342,26 +370,35 @@
     </view>
   </view>
 
-  <!-- ============ 底部操作栏 ============
-       小程序屏幅有限，选择类操作已全部迁入「操作弹窗」：底部只留
-       「更多」入口 + 次操作 + 右侧主操作。
-       不需要看牌桌就能决定的选择（出价 / 买股 / 装货 / 摆船 /
-       海盗登船 / 劫掠去向）走弹窗；要看牌桌的操作（放置空位 / 领航 / 掷骰）
-       直接在这条行动条上，不挡地图。
-       这样牌桌高度不再随选项组数量忽高忽低，地图缩放也不会抖。 -->
+  <!-- 资源与消息独立于行动行，日志始终靠右。 -->
   <view class="action">
+    <view class="sysmsg">
+      <view class="minebar" bindtap="onToggleAssets">
+        <view class="minebar__w">
+          <text class="sysmsg__cash {{myCashFlash ? 'is-flash' : ''}}">现金 {{myCash}}</text>
+          <text>身家 {{myWealth}}</text>
+        </view>
+        <text>可用帮众 {{myMeeples.length}} · 股票 {{myShares.length}} · 资产 ›</text>
+      </view>
+      <view class="sysmsg__feed">
+        <text wx:if="{{online}}" class="sysmsg__status">{{onlineState === 'connecting' ? '连接中' : onlineState === 'offline' ? '网络中断，正在重连' : onlineState === 'unauthorized' ? '请退出并重新登录' : meAuto ? '托管中' : ''}} {{roomCode}}</text>
+        <text class="sysmsg__t">{{latest}}</text>
+      </view>
+      <view wx:if="{{canSkip}}" class="log-link" catchtap="skipAnimation">跳过动画</view>
+      <view class="log-link" catchtap="onToggleLog">日志</view>
+    </view>
     <view class="action__row">
       <view class="utility" bindtap="onToggleMore" aria-label="更多操作">
         <text>•••</text>
       </view>
-      <view class="utility utility--assets" bindtap="onToggleAssets" aria-label="我的资产">
-        <image src="/assets/game/ui/coin.png" mode="aspectFit" />
-      </view>
+      <view wx:if="{{online && onlineState === 'offline'}}" class="log-link" catchtap="retrySync">立即重连</view>
+      <view wx:if="{{autoPlaying && !online}}" class="log-link" catchtap="takeBack">取消托管</view>
 
       <!-- 放置阶段：操作就是点牌桌空位，底部只给提示 + 跳过入口 -->
-      <view wx:if="{{placement}}" class="actionbar is-gold" bindtap="confirmPlacement">
+      <view wx:if="{{placement}}" class="actionbar is-gold is-placement" bindtap="confirmPlacement">
         <text class="actionbar__t">确认放置 · {{placement.name}}</text>
         <text class="actionbar__s">{{placement.fee}}</text>
+        <text wx:if="{{placement.hint}}" class="actionbar__s">{{placement.hint}}</text>
       </view>
       <view wx:elif="{{panelType === 'place' && isMyTurn && !busy}}" class="actionbar is-hint">
         <text class="actionbar__t">点空位查看费用</text>
@@ -401,50 +438,18 @@
     </view>
   </view>
 
-  <!-- ============ 单行事件播报条 ============
-       左侧小喇叭 + 最新动作日志；整条可点，点开弹出历史记录。 -->
-  <view class="sysmsg" bindtap="onToggleLog">
-    <text wx:if="{{online && onlineState === 'connecting'}}" class="watch watch-warn">连接中</text>
-    <text class="sysmsg__t">{{online ? roomCode + ' · ' : ''}}{{onlineState === 'offline' ? '网络中断，正在重连' : onlineState === 'unauthorized' ? '请退出并重新登录' : latest}}</text>
-    <text wx:if="{{autoPlaying && !online}}" class="log-link clock-alert" catchtap="takeBack">取消托管</text>
-    <text wx:elif="{{canSkip}}" class="log-link" catchtap="skipAnimation">跳过动画 ›</text>
-    <text wx:elif="{{online && onlineState === 'offline'}}" class="log-link" catchtap="retrySync">立即重连 ›</text>
-    <!-- 联机：倒计时由房间规则决定，只在自己的回合显示到秒，其余显示规则本身 -->
-    <text wx:elif="{{online}}" class="log-link {{meAuto ? 'clock-auto' : (isMyTurn && !busy && clockLimit && clockLeft <= 10 ? 'clock-alert' : '')}}">{{meAuto ? '托管中' : (!clockLimit ? '不限时' : (isMyTurn && !busy ? clockLeft + ' 秒' : turnLimitText))}}</text>
-    <text wx:elif="{{!online}}" class="log-link {{clockLimit && isMyTurn && !busy && clockLeft <= 10 ? 'clock-alert' : ''}}" catchtap="chooseClock">{{clockLimit && clockMode ? (clockMode === 1 ? '单步·' : '连续·') : ''}}{{!clockLimit ? '计时 ›' : !isMyTurn || busy ? clockLimit + '秒/步' : clockLeft ? clockLeft + '秒' : '到时 ›'}}</text>
-    <text wx:else class="log-link">日志 ›</text>
-    <view class="sysmsg__cash {{myCashFlash ? 'is-flash' : ''}}">
-      <image class="sysmsg__cash-coin" src="/assets/game/ui/coin.png" mode="aspectFit" />
-      <text class="sysmsg__cash-v">{{myCash}}</text>
-    </view>
-  </view>
-
-  <!-- ============ 我的资产：三栏式工作台 ============
-       固定 190rpx 高、下带安全区留白，占用「屏幕有限」里最贵的那块纵向空间。
-       新方案把它压成一行摘要条（点击开资产弹窗），高度从 190rpx → 84rpx，
-       省下的 ~53px 全部还给牌桌。 -->
-  <view class="minebar" bindtap="onToggleAssets">
-    <text class="minebar__t">我的资产</text>
-    <text class="minebar__s">手下 {{myMeeples.length}} · 股票 {{myShares.length}} 张</text>
-    <view class="minebar__w">
-      <image class="minebar__coin" src="/assets/game/ui/coin.png" mode="aspectFit" />
-      <text class="minebar__v">{{myWealth}}₱</text>
-    </view>
-    <text class="minebar__more">展开 ›</text>
-  </view>
-
-  <!-- ============ 资产弹窗 ============
-       帮众 / 股票 / 骰子三块局部信息从底栏搬到这里：独立弹窗不占布局高度，
-       且能一次看全（底部栏原先把「持股卡牌」压缩到只能看 1–2 张）。 -->
-  <view wx:if="{{showAssets}}" class="mask" bindtap="onCloseAssets">
-    <view class="sheet wood-card assets" catchtap="noop">
-      <view class="assets__head">
-        <text class="assets__title">我的资产</text>
-        <view class="assets__w">
-          <image class="assets__coin" src="/assets/game/ui/coin.png" mode="aspectFit" />
-          <text class="assets__wv">{{myCash}} 现金 · {{myWealth}}₱</text>
-        </view>
+  <!-- ============ 资产抽屉 ============ -->
+  <view wx:if="{{showAssets}}" class="mask info-mask" catchtap="onCloseAssets">
+    <view class="sheet wood-card info-drawer" catchtap="noop">
+      <view class="info-head">
+        <text class="sheet__title">我的资产</text>
+        <view class="info-close" catchtap="onCloseAssets">关闭</view>
       </view>
+      <scroll-view class="info-scroll" scroll-y>
+        <view class="assets__w">
+          <text class="assets__wv">可用现金 {{myCash}} ₱</text>
+          <text>总身家 {{myWealth}} ₱</text>
+        </view>
 
       <text class="assets__label">帮众棋子 · 可用 {{myMeeples.length}} 名</text>
       <view class="tray tray--walnut assets__tray">
@@ -474,25 +479,9 @@
         <text wx:if="{{!myShares.length}}" class="shares__none">还没有股票</text>
       </view>
 
-      <text class="assets__label">工具与骰子</text>
-      <view class="tray tray--dark assets__tray assets__tray--dice">
-        <view
-          wx:for="{{diceView}}"
-          wx:key="lane"
-          class="die {{item.rolling ? 'is-rolling' : ''}} {{item.value === null ? 'is-off' : ''}}"
-        >
-          <image class="die__img" src="{{item.src}}" mode="aspectFit" />
-          <text wx:if="{{item.value !== null}}" class="die__num">{{item.value}}</text>
-        </view>
-        <view class="rollbtn assets__roll {{primary.action === 'roll' && !primary.disabled ? 'is-ready' : ''}}" bindtap="onRollTap">
-          <text class="rollbtn__t">摇骰子</text>
-        </view>
-      </view>
-
-      <view class="sheet__btns">
-        <view class="btn btn--ghost" bindtap="onCloseAssets">
-          <text class="btn__text">关闭</text>
-        </view>
+      </scroll-view>
+      <view wx:if="{{myShares.length}}" class="btn btn--ghost assets__loan" catchtap="onToggleLoan">
+        <text class="btn__text">抵押借 {{loan.borrow}} ₱ · 赎回 {{loan.redeem}} ₱ ›</text>
       </view>
     </view>
   </view>
@@ -502,6 +491,10 @@
        低频操作（收益估算 / 借款 / 退出）放这里，主栏只留高频入口。 -->
   <view wx:if="{{showMore}}" class="mask mask--menu" bindtap="onCloseMore">
     <view class="moremenu wood-card" catchtap="noop">
+      <view wx:if="{{!online}}" class="moremenu__item" bindtap="chooseClock">
+        <text class="moremenu__t">回合计时</text>
+        <text class="moremenu__s">{{!clockLimit ? '不限时' : (clockMode === 1 ? '单步' : clockMode === 2 ? '连续' : '提醒') + ' · ' + clockLimit + '秒/步'}}</text>
+      </view>
       <view wx:if="{{!online}}" class="moremenu__item {{showEV ? 'is-on' : ''}}" bindtap="onToggleEV">
         <text class="moremenu__t">收益估算</text>
         <text class="moremenu__s">{{showEV ? '已开启' : '已关闭'}}</text>
@@ -546,6 +539,17 @@
       </view>
 
       <scroll-view class="ops__body" scroll-y>
+        <view wx:if="{{bidDraft}}" class="ops__bid">
+          <view class="ops__high">
+            <text>当前最高</text><text class="ops__price">{{bidDraft.high}}₱</text>
+            <text class="ops__leader">{{bidDraft.leader}}</text>
+          </view>
+          <view class="ops__step">
+            <view class="opsopt {{bidDraft.less ? '' : 'is-disabled'}}" data-k="bidStep" data-v="-1" bindtap="onChoice">−</view>
+            <text>我的出价 {{bidDraft.amount}}₱</text>
+            <view class="opsopt {{bidDraft.more ? '' : 'is-disabled'}}" data-k="bidStep" data-v="1" bindtap="onChoice">＋</view>
+          </view>
+        </view>
         <view wx:for="{{choiceGroups}}" wx:key="key" class="ops__group">
           <text wx:if="{{item.label}}" class="ops__label">{{item.label}}</text>
           <view class="ops__grid ops__grid--{{item.items.length >= 4 ? 'many' : (item.items.length === 3 ? 'three' : 'few')}}">
@@ -566,6 +570,10 @@
         </view>
       </scroll-view>
 
+      <view wx:if="{{payment}}" class="ops__payment">
+        <text>{{payment.when}}现金 {{payment.cash}}₱ → {{payment.after}}₱</text>
+        <text class="{{payment.count ? 'ops__warn' : ''}}">{{payment.note}}</text>
+      </view>
       <view class="ops__foot">
         <view wx:if="{{secondary}}" class="opsbtn opsbtn--ghost" bindtap="onSecondary">
           <text class="opsbtn__t">{{secondary.label}}</text>
@@ -616,37 +624,50 @@
   </view>
 
   <!-- ============ 结算弹层 ============ -->
-  <view wx:if="{{settle}}" class="mask">
+  <view wx:if="{{rewardVoyage === voyage && rewardTarget}}" class="ledger-return" catchtap="returnLedger">返回结算</view>
+  <view wx:if="{{settle && (!ranking || finalVoyage === voyage)}}" class="mask">
     <view class="sheet wood-card">
       <text class="sheet__title">第 {{voyage}} 航程结算</text>
       <view class="ledger-summary">
-        <view><text>我的结算净额</text>
-          <text class="ledger-note">收入 {{settle.income}} · 保险赔付 {{settle.payout}} ₱</text>
-          <text class="ledger-note">不含前期费用</text>
+        <view><text>我的本航程净现金变化</text>
+          <text class="ledger-note">航前 {{settle.before === null ? '未知' : settle.before}} → 航后 {{settle.after}} ₱</text>
         </view>
         <view class="ledger-total">
           <view wx:if="{{rewardMotion && settle.balance > 0}}" class="coin-drop">₱</view>
-          <text class="ledger-value {{settle.balance < 0 ? 'outflow' : ''}} {{rewardMotion && settle.balance > 0 ? 'credited' : ''}}">{{settle.balance > 0 ? '+' : ''}}{{settle.balance}} ₱</text>
+          <text class="ledger-value ledger-net {{settle.balance < 0 ? 'outflow' : ''}} {{rewardMotion && settle.balance > 0 ? 'credited' : ''}}">{{settle.balance > 0 ? '+' : ''}}{{settle.balance === null ? '—' : settle.balance}} ₱</text>
         </view>
       </view>
-      <view class="sheet__list">
-        <view wx:for="{{settle.lines}}" wx:key="t" class="sline sline--{{item.k}}">
+      <scroll-view scroll-y class="voyage-scroll">
+        <view wx:for="{{settle.lines}}" wx:key="index" class="sline" data-target="{{item.target}}" bindtap="locateReward">
           <text class="sline__t">{{item.t}}</text>
-          <text class="sline__v {{item.neg ? 'is-neg' : ''}}">{{item.v}}</text>
+          <text wx:if="{{item.target}}" class="sheet__ups-label">定位 ›</text>
+          <text class="sline__v {{item.amount < 0 ? 'is-neg' : ''}}">{{item.v}}</text>
         </view>
         <view wx:if="{{!settle.lines.length}}" class="sline">
-          <text class="sline__t">本航程无人得分</text>
+          <text class="sline__t">暂无个人现金明细</text>
           <text class="sline__v">—</text>
         </view>
-      </view>
-      <view wx:if="{{settle.ups.length}}" class="sheet__ups">
-        <text class="sheet__ups-label">涨价</text>
+        <view wx:if="{{settle.others.length}}" class="ledger-link" data-section="otherVoyage" bindtap="toggleLedger">其他人 · 公开结算 {{otherVoyage === voyage ? '收起 −' : '展开 +'}}</view>
+        <block wx:if="{{otherVoyage === voyage}}">
+          <view wx:for="{{settle.others}}" wx:key="index" class="sline" data-target="{{item.target}}" bindtap="locateReward">
+            <text class="sline__t">{{item.t}}</text><text class="sheet__ups-label">定位 ›</text>
+            <text class="sline__v {{item.amount < 0 ? 'is-neg' : ''}}">{{item.v}}</text>
+          </view>
+        </block>
+      <view class="sheet__ups">
+        <text class="sheet__ups-label">股价变化 · 不计现金{{settle.ups.length ? '' : ' · 无涨价'}}</text>
         <view wx:for="{{settle.ups}}" wx:key="name" class="up">
           <view class="up__dot" style="background: {{item.color}};"></view>
-          <text class="up__text">{{item.name}} → {{item.price}}</text>
+          <text class="up__text">{{item.name}} {{item.from}} → {{item.price}}</text>
         </view>
       </view>
-      <view class="sheet__btns">
+        <view class="ledger-link" data-section="trackVoyage" bindtap="toggleLedger">价格轨迹 · 涨价航程 {{trackVoyage === voyage ? '收起 −' : '展开 +'}}</view>
+        <block wx:if="{{trackVoyage === voyage}}">
+          <view wx:for="{{settle.tracks}}" wx:key="name" class="ledger-track">{{item.name}} · {{item.path}}</view>
+        </block>
+      </scroll-view>
+      <view wx:if="{{ranking}}" class="ledger-link" data-section="finalVoyage" bindtap="toggleLedger">返回终局排名</view>
+      <view wx:else class="sheet__btns">
         <view class="btn btn--ghost" bindtap="onHideSettle">
           <text class="btn__text">查看牌桌</text>
         </view>
@@ -658,7 +679,7 @@
   </view>
 
   <!-- ============ 终局弹层 ============ -->
-  <view wx:if="{{ranking}}" class="mask">
+  <view wx:if="{{ranking && (!settle || finalVoyage !== voyage)}}" class="mask">
     <view class="sheet sheet--rank wood-card">
       <text class="sheet__title">{{myResult.rank === 1 ? (myResult.tied ? '并列夺冠' : '恭喜夺冠') : '终局排名'}}</text>
       <view wx:if="{{myResult}}" class="ledger-summary {{myResult.rank === 1 ? 'champion' : ''}}">
@@ -676,6 +697,7 @@
           <text class="coin-ledger__total {{coinTotal < 0 ? 'is-loss' : ''}}">{{coinTotal}}</text>
         </view>
       </view>
+      <view wx:if="{{settle}}" class="ledger-link" data-section="finalVoyage" bindtap="toggleLedger">末航净现金 {{settle.balance > 0 ? '+' : ''}}{{settle.balance === null ? '—' : settle.balance}} ₱ · 明细与价格轨迹 ›</view>
       <view class="ranks">
         <view
           wx:for="{{ranking}}"
@@ -706,26 +728,27 @@
           <text class="btn__text">查看牌桌</text>
         </view>
         <view class="btn btn--gold" bindtap="rematch"><text class="btn__text btn__text--dark">再来一局</text></view>
-        <view class="btn btn--gold" bindtap="onBackLobby">
-          <text class="btn__text btn__text--dark">返回大厅</text>
+        <view class="btn btn--ghost" bindtap="onBackLobby">
+          <text class="btn__text">返回大厅</text>
         </view>
       </view>
     </view>
   </view>
 
   <!-- ============ 日志弹层 ============ -->
-  <view wx:if="{{showLog}}" class="mask" bindtap="onToggleLog">
-    <view class="sheet sheet--log wood-card" catchtap="onToggleLog">
-      <text class="sheet__title">对局日志</text>
-      <scroll-view class="logs" scroll-y>
+  <view wx:if="{{showLog}}" class="mask info-mask" catchtap="onToggleLog">
+    <view class="sheet wood-card info-drawer" catchtap="noop">
+      <view class="info-head">
+        <text class="sheet__title">对局日志</text>
+        <view class="info-close" catchtap="onToggleLog">关闭</view>
+      </view>
+      <scroll-view class="info-scroll logs" scroll-y>
+        <text wx:if="{{!log.length}}" class="logline__t">暂无记录</text>
         <view wx:for="{{log}}" wx:key="index" class="logline">
           <text class="logline__v">航程 {{item.voyage}}</text>
           <text class="logline__t">{{item.text}}</text>
         </view>
       </scroll-view>
-      <view class="btn btn--ghost" bindtap="onToggleLog">
-        <text class="btn__text">关闭</text>
-      </view>
     </view>
   </view>
 </view>

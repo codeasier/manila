@@ -1,4 +1,6 @@
 {
   "navigationStyle": "custom",
+  "pageOrientation": "portrait",
+  "disableScroll": true,
   "usingComponents": {}
 }

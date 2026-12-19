@@ -3,7 +3,7 @@ const E=require('../manila-independent/engine/engine');
 let page;
 global.Page=p=>{page=p};
 require('../manila-independent/pages/game/game');
-function client(){return {seed:71,humanCount:3,replayed:0,data:{},game:E.createGame({playerCount:3,seed:71,names:['A','B','C']}),setData(){},resetDisp(){},render(){},driveOnlineAI(){},onGameOver(){}}}
+function client(){return {seed:71,me:0,humanCount:3,replayed:0,data:{},game:E.createGame({playerCount:3,seed:71,names:['A','B','C']}),setData(){},resetDisp(){},render(){},driveOnlineAI(){},onGameOver(){}}}
 const a=client(),b=client(),log=[];
 for(let seq=1;seq<=1000 && a.game.phase!==E.PHASE.GAME_OVER;seq++){
  const seat=E.currentSeat(a.game),before=JSON.stringify(a.game);

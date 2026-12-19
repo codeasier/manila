@@ -30,6 +30,7 @@
 }
 
 .topbar__inner {
+  box-sizing: content-box;
   position: relative;
   display: flex;
   align-items: center;
@@ -39,8 +40,8 @@
 
 .topbar__btn {
   flex-shrink: 0;
-  width: 64rpx;
-  height: 64rpx;
+  width: 44px;
+  height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -76,6 +77,8 @@
 
 /* ============ 主体 ============ */
 .body {
+  box-sizing: border-box;
+  height: 0;
   flex: 1;
   min-height: 0;
   padding: 20rpx 20rpx 0;
@@ -182,20 +185,19 @@
 
 /* ---- 等待区：房间号 ---- */
 .code {
-  margin-top: 14rpx;
-  padding: 18rpx 20rpx;
+  padding: 0 10px;
   border-radius: var(--radius-md);
   background: rgba(0, 0, 0, 0.35);
   border: 2rpx solid rgba(247, 179, 52, 0.4);
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
 }
 
 .code__text {
   font-size: 52rpx;
   font-weight: 700;
-  letter-spacing: 12rpx;
+  letter-spacing: 5rpx;
   color: var(--gold-bright);
 }
 
@@ -206,53 +208,59 @@
 
 /* ---- 等待区：成员 ---- */
 .center .room-login {background:var(--gilt);color:#38210d;font-weight:bold;}
-.crew-check {display:block;text-align:center;color:#ffe18e;font-size:22rpx;margin-top:6rpx;}
-.crew-check.pending {color:#d8d3c9;}
-.btn-gold.waiting {opacity:.6;}
-.crew-grid {display:flex;flex-wrap:wrap;justify-content:center;margin:12rpx -6rpx;}
-/* ============ 席位卡：内嵌凹槽，与对局 HUD 的次级块同一材质 ============ */
-.crew-slot {box-sizing:border-box;width:30%;margin:6rpx;padding:16rpx 4rpx;text-align:center;border:2rpx solid var(--port-line);border-radius:18rpx;background:linear-gradient(180deg,rgba(0,0,0,.22) 0%,rgba(0,0,0,.12) 100%);color:var(--text-on-port);}
+.roster-title {display:flex;align-items:center;justify-content:space-between;color:var(--text-on-port-dim);font-size:13px;}
+.crew-check {color:var(--text-on-port);font-size:13px;}
+.crew-check.pending {background:var(--gilt);color:#38210d;padding:3px 6px;border-radius:6px;font-weight:bold;}
+.crew-grid {display:flex;flex-direction:column;gap:10px;margin-top:10px;}
+.crew-slot {
+  display:flex;
+  align-items:center;
+  gap:8px;
+  padding:5px 8px;
+  border:1px solid var(--port-line);
+  border-radius:12px;
+  background:rgba(0,0,0,.22);
+  color:var(--text-on-port);
+}
 .crew-slot.mine {border-color:var(--gold-bright);background:var(--walnut);}
 .crew-slot.vacant {border-style:dashed;background:rgba(0,0,0,.14);color:var(--text-on-port-dim);}
-.crew-face {display:block;margin:0 auto 10rpx;width:64rpx;height:64rpx;line-height:64rpx;border-radius:50%;background:var(--silver);border:2rpx solid var(--gold-deep);color:var(--silver-ink);font-size:30rpx;font-weight:bold;overflow:hidden;}
-.crew-name {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:25rpx;}
-.crew-role {display:block;margin-top:6rpx;font-size:21rpx;color:var(--text-on-port-dim);}
+.crew-face {flex:none;text-align:center;width:44px;height:44px;line-height:44px;border-radius:50%;background:var(--silver);border:1px solid var(--gold-deep);color:var(--silver-ink);font-size:18px;font-weight:bold;overflow:hidden;}
+.crew-info {flex:1;min-width:0;}
+.crew-name {display:block;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-size:15px;font-weight:600;}
+.crew-role {display:block;margin-top:2px;font-size:12px;color:var(--text-on-port-dim);}
 .crew-slot.mine .crew-role,.crew-role.host {color:#ffda86;}
-.crew-retry {display:block;padding:20rpx 0;text-align:center;color:#ffce91;font-size:24rpx;}
-.member {
-  display: flex;
-  align-items: center;
-  gap: 14rpx;
-  margin-top: 14rpx;
-  padding: 14rpx 18rpx;
-  border-radius: var(--radius-md);
-  background: rgba(0, 0, 0, 0.28);
-  border: 2rpx solid rgba(232, 200, 138, 0.2);
+.room .crew-menu, .room .retry {
+  margin:0;
+  padding:0;
+  border-radius:10px;
+  background:var(--silver);
+  color:var(--silver-ink);
+  font-size:13px;
+  line-height:44px;
 }
-
-.member__seat {
-  flex-shrink: 0;
-  width: 20rpx;
-  height: 20rpx;
-  border-radius: 50%;
-  background: var(--gold-bright);
+.room .crew-menu {width:44px;flex:none;}
+.leave {width:100px;margin:10px auto;text-align:center;line-height:44px;font-size:13px;color:var(--text-on-port-dim);}
+.dock {
+  flex:none;
+  padding:10px 16px calc(14px + env(safe-area-inset-bottom));
+  background:var(--walnut);
+  border-top:1px solid var(--gold-edge);
+  color:var(--text-cream);
+  font-size:13px;
+  line-height:1.55;
+  text-align:center;
+  word-break:break-all;
 }
-
-.member__name {
-  flex: 1;
-  min-width: 0;
-  font-size: 28rpx;
-  color: var(--text-cream);
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+.pending-list {color:var(--gold-bright);}
+.room button, .body .opts .opt, .body .code-input, .code, .fill-policy, .leave {
+  min-height:44px;
+  min-width:44px;
 }
-
-.member__seatno {
-  flex-shrink: 0;
-  font-size: 22rpx;
-  color: var(--text-gold-dim);
-}
+.room .btn-gold, .room .retry, .room .invite {width:100%;}
+.room .btn-gold {margin-top:10px;font-size:16px;color:#38210d;font-weight:bold;}
+.room .btn-gold[disabled] {background:var(--silver);color:var(--silver-ink);border-color:var(--port-line);box-shadow:none;opacity:.78;}
+.body .opts, .turn-opts {gap:10px;}
+.room .body .block.wood-card {padding:10px;}
 
 /* ============ 居中态：加载 / 登录 ============ */
 .center {

@@ -133,7 +133,7 @@ test('首帧就能看到拍卖面板（0 号起拍）', () => {
   const bid = p.data.choiceGroups.find((g) => g.key === 'bid');
   assert.ok(bid, '应有出价选项组');
   assert.strictEqual(bid.items.length, 3);
-  assert.ok(p.data.primary.sub.indexOf('可付') >= 0, '应提示可支付上限');
+  assert.strictEqual(p.data.phaseHint, `最低 ${p.game.vs.auction.currentBid + 1}₱ · 可付上限 ${E.payable(p.game, 0)}₱`);
 });
 
 test('玩家 pass 后 AI 接手并推进到港务长履职', () => {
@@ -317,15 +317,17 @@ test('点击已占用的点位会被拒绝并给出提示', () => {
   const cash = p.game.players[0].cash;
   const tapA = { currentTarget: { dataset: { kind: 'harbor', key: 'A' } } };
   p.onSpotTap(tapA);
-  assert.strictEqual(p.data.placement.fee, '支付 4 比索');
+  assert.strictEqual(p.data.placement.fee, `支付 4 比索 · 余额${cash - 4}`);
   assert.strictEqual(p.game.players[0].cash, cash);
   assert.strictEqual(p.game.vs.harborSlots.A, null);
   p.cancelPlacement();
   p.confirmPlacement();
+  assert.strictEqual(p.game.players[0].cash, cash);
   assert.strictEqual(p.game.vs.harborSlots.A, null);
   p.onSpotTap(tapA);
   p.onSpotTap({ currentTarget: { dataset: { kind: 'harbor', key: 'A' } } });
   assert.strictEqual(p.game.vs.harborSlots.A, 0, '0 号应占港口 A');
+  assert.strictEqual(p.game.players[0].cash, cash - 4);
 
   // 引擎对「已占泊位」的校验必须为 false（页面提交前靠它兜底）
   const v = E.validate(p.game, { type: 'PLACE', seat: 0, spot: { kind: 'harbor', key: 'A' } });
@@ -593,7 +595,10 @@ test('新交互：点选项 → 点主按钮提交（出价）', () => {
   const before = p.game.vs.auction.currentBid;
   // 选 +2
   p.onChoice({ currentTarget: { dataset: { k: 'bid', v: '2' } } });
-  assert.strictEqual(p.data.choicePick.bid, '2');
+  assert.strictEqual(p.data.choicePick.bid, 2);
+  assert.strictEqual(p.data.bidDraft.amount, before + 2);
+  assert.strictEqual(p.data.choiceGroups.find(g => g.key === 'bid').items[1].picked, true);
+  assert.strictEqual(p.game.vs.auction.currentBid, before, '预览不提交');
   assert.ok(p.data.primary.label.indexOf(String(before + 2)) >= 0, `主按钮应显示 ${before + 2}`);
   p.onPrimary();
   assert.strictEqual(p.game.vs.auction.currentBid, before + 2, '出价应生效');
@@ -648,7 +653,7 @@ test('新交互：装货是多选，选满 3 种才能提交', () => {
   assert.strictEqual(p.data.primary.disabled, false, '选满 3 种应可提交');
 });
 
-test('动画：关闭时立即更新出价，播报完成后解锁', () => {
+test('动画：关闭时普通出价立即交给 AI，重复点击不再提交', () => {
   const p = bootGame({ n: '4', level: 'normal', seed: '7', anim: '0' });
   assert.strictEqual(p.animOn, false);
   const steps = [];
@@ -657,12 +662,19 @@ test('动画：关闭时立即更新出价，播报完成后解锁', () => {
   p.onChoice({ currentTarget: { dataset: { k: 'bid', v: '1' } } });
   p.onPrimary();
   assert.strictEqual(p.game.vs.auction.currentBid, before + 1);
-  assert.strictEqual(p.busy, true, '播报期间防止重复提交');
+  assert.strictEqual(p.busy, false);
+  assert.strictEqual(p.data.isMyTurn, false);
+  assert.ok(p.timer, '应已安排 AI 行动');
+  const seat = E.currentSeat(p.game);
+  p.onPrimary();
+  assert.strictEqual(E.currentSeat(p.game), seat);
+  assert.strictEqual(p.game.vs.auction.currentBid, before + 1);
+  clearTimeout(p.timer);
   steps.forEach(fn => fn());
   assert.strictEqual(p.busy, false, '播报结束应解锁');
 });
 
-test('动画：开启时提交后进入 busy，事件播完再解锁', async () => {
+test('动画：开启时提交后进入 busy，事件播完再解锁', () => {
   const p = bootGame({ n: '4', level: 'normal', seed: '7' });
   assert.strictEqual(p.animOn, true);
   // 拦截 later，收集时间轴而不是真等
@@ -670,10 +682,12 @@ test('动画：开启时提交后进入 busy，事件播完再解锁', async () 
   p.later = (fn, ms) => steps.push({ fn, ms });
   p.onChoice({ currentTarget: { dataset: { k: 'bid', v: '1' } } });
   p.onPrimary();
-  assert.strictEqual(p.busy === true || steps.length > 0, true, '应排出时间轴');
+  assert.strictEqual(p.busy, true);
   // busy 期间点击不应改变状态
   const bidBefore = p.game.vs.auction.currentBid;
   p.onChoice({ currentTarget: { dataset: { k: 'bid', v: '5' } } });
+  p.onPrimary();
+  assert.deepStrictEqual(p.data.choicePick, {});
   assert.strictEqual(p.game.vs.auction.currentBid, bidBefore, 'busy 时点击应被忽略');
   // 时间轴最后一个步骤应解锁并交还流程
   const last = steps[steps.length - 1];
@@ -1177,14 +1191,15 @@ test('牌桌关键布局类都在样式里（防止正则批量替换误删）',
   // v2：航道格线已画在背景图上，zlabel/track/cell 不再是 CSS 类
   // （航道只留 .lane 热区做高亮框）。
   // v3：资产区从底栏工作台改成「摘要条 + 资产弹窗」，关键类随之换成
-  // minebar / assets / ops（原 mine、mine__cols、mcard 已删除）。
+  // 资产抽屉与其他信息面板共用 info-drawer。
   const required = [
     'board', 'board__bg', 'map', 'banner', 'berth', 'berth__img',
     'pirate', 'pirate__img', 'lanes', 'lane',
     'ships', 'shippos', 'ship', 'ship__img', 'hold', 'cslot',
     'sidecard', 'sidecard__img', 'parked', 'dicestage', 'sdie',
     'topbar', 'stagecard', 'market', 'seats', 'action', 'actionbar',
-    'minebar', 'assets', 'ops', 'moremenu', 'tray', 'scard', 'die', 'rollbtn'
+    'minebar', 'info-drawer', 'assets__w', 'assets__tray', 'assets__shares',
+    'ops', 'moremenu', 'tray', 'scard', 'die', 'rollbtn'
   ];
   const missing = required.filter((c) => !new RegExp('\\.' + c + '[\\s,{:.]').test(css));
   assert.deepStrictEqual(missing, [], `样式缺少关键类：${missing.join(', ')}`);

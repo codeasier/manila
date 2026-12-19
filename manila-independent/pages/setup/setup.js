@@ -3,8 +3,6 @@
  * 决定后跳到对局页，把参数通过 query 传过去。
  */
 
-const R = require('../../engine/rules-data');
-const AI = require('../../engine/ai');
 const store = require('../../utils/store');
 const practice = require('../../utils/practice');
 
@@ -54,34 +52,61 @@ const VARIANT_INFO = [
   }
 ];
 
+const PRESETS = [
+  { name: '新手练习', playerCount: 3, level: 'easy', guided: true, prefs: [0, 0, 0, 2] },
+  { name: '标准对局', playerCount: 4, level: 'normal', guided: false, prefs: [0, 0, 0, 0] },
+  { name: '快速挑战', playerCount: 5, level: 'hard', guided: false, prefs: [1, 1, 1, 1] }
+];
+
+function readVariants(saved = {}) {
+  const state = {};
+  VARIANT_INFO.forEach(({ key, defaultOn }) => {
+    state[key] = typeof saved[key] === 'boolean' ? saved[key] : defaultOn;
+  });
+  return state;
+}
+
 Page({
   data: {
     statusBarHeight: 0,
-    presets:[{name:'新手练习',level:'easy',prefs:[0,0,0,2]},{name:'标准对局',level:'normal',prefs:[2,1,0,0]},{name:'快速挑战',level:'hard',prefs:[1,1,1,1]}],
+    presets: PRESETS,
+    activePreset: 1,
+    variantCount: 0,
+    guided: false,
     playerCount: 4,
     level: 'normal',
     counts: COUNT_INFO,
     levels: LEVEL_INFO,
     variants: VARIANT_INFO,
-    variantState: {},
-    variantOnCount: 3,
-    showVariants: false, expanded:false, fields:practice.fields, prefs:practice.normalize()
+    variantState: readVariants(),
+    expanded: false, fields: practice.fields, prefs: practice.normalize()
   },
 
   onLoad() {
     const app = getApp();
     const settings = store.getSettings();
-    const variantState = {};
-    VARIANT_INFO.forEach((v) => {
-      variantState[v.key] = v.defaultOn;
-    });
-    this.setData({
-      statusBarHeight: app.getSystem().statusBarHeight || 0,
+    const statusBarHeight = app.getSystem().statusBarHeight || 0;
+    const capsule = wx.getMenuButtonBoundingClientRect && wx.getMenuButtonBoundingClientRect();
+    this.updateConfig({
+      statusBarHeight,
+      navHeight: Math.max(50, ((capsule && capsule.bottom) || 0) - statusBarHeight + 6),
       prefs:practice.normalize(settings.practice), animationOff:settings.animation===false,
-      level: settings.aiLevel || 'normal',
-      playerCount: settings.playerCount || 4,
-      variantState
+      level: LEVEL_INFO.some(l => l.key === settings.aiLevel) ? settings.aiLevel : 'normal',
+      playerCount: COUNT_INFO.some(c => c.n === settings.playerCount) ? settings.playerCount : 4,
+      guided: settings.setupGuided === true,
+      expanded: false,
+      variantState: readVariants(settings.setupVariants || {})
     });
+  },
+
+  updateConfig(patch) {
+    const { playerCount, level, guided, variantState, prefs } = Object.assign({}, this.data, patch);
+    const variantCount = VARIANT_INFO.filter(v => variantState[v.key] !== v.defaultOn).length;
+    const activePreset = variantCount ? -1 : PRESETS.findIndex(p =>
+      p.playerCount === playerCount && p.level === level && p.guided === guided &&
+      p.prefs.every((value, i) => value === prefs[i])
+    );
+    this.setData({ ...patch, activePreset, variantCount });
   },
 
   onBack() {
@@ -91,33 +116,29 @@ Page({
   },
 
   onPickCount(e) {
-    this.setData({ playerCount: parseInt(e.currentTarget.dataset.n, 10) });
+    this.updateConfig({ playerCount: parseInt(e.currentTarget.dataset.n, 10) });
   },
 
   onPickLevel(e) {
-    this.setData({ level: e.currentTarget.dataset.key });
-  },
-
-  onToggleVariants() {
-    this.setData({ showVariants: !this.data.showVariants });
+    this.updateConfig({ level: e.currentTarget.dataset.key });
   },
 
   onToggleVariant(e) {
     const key = e.currentTarget.dataset.key;
     const variantState = Object.assign({}, this.data.variantState);
     variantState[key] = !variantState[key];
-    this.setData({ variantState });
+    this.updateConfig({ variantState });
   },
 
-  onGuideChange(e) { this.setData({guided: !!e.detail.value}); },
+  onGuideChange(e) { this.updateConfig({guided: !!e.detail.value}); },
 
   toggleAdvanced() { this.setData({expanded:!this.data.expanded}); },
-  resetPrefs() { this.setData({prefs:practice.normalize()}); },
+  resetPrefs() { this.updateConfig({prefs:practice.normalize()}); },
   pickPref(e) {
     const {row,choice}=e.currentTarget.dataset;
     const next=this.data.prefs.slice();
     next[Number(row)]=Number(choice);
-    this.setData({prefs:practice.normalize(next)});
+    this.updateConfig({prefs:practice.normalize(next)});
   },
   onShow(){
     const log=require('../../utils/resume').read();
@@ -125,8 +146,8 @@ Page({
   },
   resumePractice(){ wx.navigateTo({url:'/pages/game/game?resume=1'}); },
   choosePreset(e){
-    const p=this.data.presets[e.currentTarget.dataset.i];
-    this.setData({level:p.level,prefs:p.prefs.slice(),guided:p.level==='easy',expanded:true});
+    const { playerCount, level, guided, prefs } = PRESETS[e.currentTarget.dataset.i];
+    this.updateConfig({ playerCount, level, guided, prefs: prefs.slice(), variantState: readVariants(), expanded: false });
   },
   onStart() {
     if(require('../../utils/resume').read()) return wx.showModal({title:'开始新对局？',content:'新对局将覆盖本机未完成的人机存档。',confirmText:'开始新局',success:r=>{if(r.confirm)this.startPractice();}});
@@ -134,7 +155,8 @@ Page({
   },
   startPractice() {
     const { playerCount, level, variantState } = this.data;
-    store.saveSettings({ aiLevel: level, playerCount, practice:this.data.prefs });
+    store.saveSettings({ aiLevel: level, playerCount, practice: this.data.prefs,
+      setupGuided: this.data.guided, setupVariants: variantState });
 
     // 把开关转成引擎 config
     const config = {

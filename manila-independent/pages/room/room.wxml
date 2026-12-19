@@ -2,7 +2,7 @@
 <view class="room" style="--status-bar: {{statusBarHeight}}px;">
   <view class="topbar">
     <view class="topbar__bg"></view>
-    <view class="topbar__inner" style="padding-top: {{statusBarHeight}}px;">
+    <view class="topbar__inner" style="padding-top: {{statusBarHeight}}px; height: {{navHeight}}px; padding-right: {{navRight}}px;">
       <view class="topbar__btn" bindtap="onBack" hover-class="topbar__btn--hover">
         <view class="topbar__arrow"></view>
       </view>
@@ -63,13 +63,13 @@
             bindtap="onPickTurn"
           >{{item.label}}</view>
         </view>
-        <view wx:if="{{turnSeconds}}" class="fill-policy">
+        <label wx:if="{{turnSeconds}}" class="fill-policy">
           <text>超时由 AI 代走一步</text>
           <switch checked="{{turnAuto}}" bindchange="onToggleTurnAuto" color="#d4af37" />
-        </view>
-        <view class="btn-gold" bindtap="onCreate">
-          <text class="btn-gold__text">创建房间</text>
-        </view>
+        </label>
+        <button class="btn-gold" disabled="{{busy}}" bindtap="onCreate">
+          <text class="btn-gold__text">{{busy ? '创建中…' : '创建房间'}}</text>
+        </button>
       </view>
     </block>
 
@@ -82,9 +82,9 @@
         maxlength="6"
         bindinput="onCodeInput"
       />
-      <view class="btn-gold" bindtap="onJoin">
-        <text class="btn-gold__text">加入</text>
-      </view>
+      <button class="btn-gold" disabled="{{busy}}" bindtap="onJoin">
+        <text class="btn-gold__text">{{busy ? '加入中…' : '加入'}}</text>
+      </button>
     </view>
 
     <text wx:if="{{error}}" class="body__err">{{error}}</text>
@@ -94,49 +94,55 @@
   <!-- 等待区 -->
   <scroll-view wx:else class="body" scroll-y>
     <view class="block wood-card">
-      <text class="block__title">房间号</text>
       <view class="code" bindtap="onCopyCode">
+        <text class="code__hint">房间号</text>
         <text class="code__text">{{code}}</text>
         <text class="code__hint">复制</text>
       </view>
-      <text class="block__note">{{turnLabel}}{{turnSeconds ? (turnAuto ? ' · 超时 AI 代走' : ' · 超时仅提醒') : ''}}</text>
+      <text wx:if="{{slots.length}}" class="block__note">{{turnLabel}}{{turnSeconds ? (turnAuto ? ' · 超时 AI 代走' : ' · 超时仅提醒') : ''}}</text>
       <button wx:if="{{botsToFill > 0}}" class="invite" open-type="share">邀请微信好友</button>
     </view>
 
     <view class="block wood-card">
-      <text class="block__title">{{slots.length ? '已入座' : '正在同步座位'}} {{members.length}} / {{playerCountInRoom}}</text>
-      <view wx:if="{{reconnecting}}" class="crew-retry" bindtap="refreshRoom">同步中断，正在重试 · 点此刷新</view>
-      <view wx:elif="{{!isHost && hostWait >= 0}}" class="block__note">房主暂离 · {{hostWait > 0 ? '约 ' + hostWait + ' 秒后自动交接给在线且已准备的成员' : '等待在线成员准备后接任'}}</view>
+      <view class="roster-title">
+        <text class="block__title">已入座 {{slots.length ? members.length : '—'}} / {{playerCountInRoom}} 人</text>
+        <text>{{reconnecting ? '同步中断' : (slots.length ? '已同步' : '同步中…')}}</text>
+      </view>
+      <view wx:if="{{!isHost && hostWait >= 0}}" class="block__note">房主暂离 · {{hostWait > 0 ? '约 ' + hostWait + ' 秒后自动交接给在线且已准备的成员' : '等待在线成员准备后接任'}}</view>
       <view wx:elif="{{isHost}}" class="block__note">离开 60 秒后，已准备的好友可接任房主</view>
       <view class="crew-grid">
         <view wx:for="{{slots}}" wx:key="number" class="crew-slot {{item.isMe ? 'mine' : ''}} {{item.empty ? 'vacant' : ''}}">
           <image wx:if="{{item.avatar}}" class="crew-face" mode="aspectFill" src="{{item.avatar}}" />
           <text wx:else class="crew-face">{{item.initial}}</text>
-          <text class="crew-name">{{item.name}}</text>
-          <text class="crew-role {{item.host ? 'host' : ''}}">{{item.number}}号 · {{item.empty ? (waitForHumans ? '等好友' : '空位') : item.role}}</text>
-          <view wx:if="{{isHost && !item.empty && !item.host}}" data-member="{{item.memberId}}" bindtap="memberMenu" class="crew-retry">管理</view>
-          <text wx:if="{{!item.empty}}" class="crew-check {{item.ready ? '' : 'pending'}}">{{item.ready ? '已准备' : '未准备'}}</text>
+          <view class="crew-info">
+            <text class="crew-name">{{item.name}}</text>
+            <text class="crew-role {{item.host ? 'host' : ''}}">{{item.number}}号位{{item.empty ? '' : ' · ' + item.role}}</text>
+          </view>
+          <text wx:if="{{item.empty}}" class="crew-role">{{waitForHumans ? '等好友' : (isHost ? '开局 AI 补位' : '可由 AI 补位')}}</text>
+          <text wx:else class="crew-check {{item.ready ? '' : 'pending'}}">{{item.ready ? '已准备' : '未准备'}}</text>
+          <button wx:if="{{isHost && !item.empty && !item.host}}" disabled="{{busy || reconnecting}}" data-member="{{item.memberId}}" bindtap="memberMenu" class="crew-menu">管理</button>
         </view>
       </view>
-      <view wx:if="{{isHost && slots.length}}" class="fill-policy">
+      <label wx:if="{{isHost && slots.length}}" class="fill-policy">
         <text>等好友坐满</text>
         <switch checked="{{waitForHumans}}" disabled="{{busy || reconnecting}}" bindchange="toggleFullRoom" color="#d4af37" />
-      </view>
+      </label>
       <text wx:if="{{!isHost && slots.length && botsToFill > 0}}" class="block__note">空位 {{botsToFill}} 席，可由 AI 补位</text>
     </view>
 
-    <view wx:if="{{isHost && waitForHumans && botsToFill > 0}}" class="btn-gold waiting"><text class="btn-gold__text">还差 {{botsToFill}} 位好友入座</text></view>
-    <view wx:elif="{{isHost && pendingCount}}" class="btn-gold waiting"><text class="btn-gold__text">等待 {{pendingCount}} 位玩家准备</text></view>
-    <view wx:elif="{{isHost}}" class="btn-gold" bindtap="onStart">
-      <text class="btn-gold__text">{{reconnecting ? '等待恢复连接' : (busy ? '正在开局…' : (botsToFill ? '开始对局 · AI 补 ' + botsToFill + ' 席' : '开始对局'))}}</text>
-    </view>
-    <view wx:elif="{{slots.length}}" class="btn-gold {{busy || reconnecting ? 'waiting' : ''}}" bindtap="onToggleReady">
-      <text class="btn-gold__text">{{reconnecting ? '等待恢复连接' : (busy ? '同步中…' : (myReady ? '取消准备' : '准备'))}}</text>
-    </view>
-    <view wx:if="{{slots.length}}" class="crew-retry" bindtap="manageRoom">{{isHost ? '解散房间' : '退出房间'}}</view>
-    <text wx:if="{{!isHost && myReady}}" class="block__note center-note">已准备，等待房主开局</text>
-
-    <text wx:if="{{error}}" class="body__err">{{error}}</text>
-    <view class="body__pad"></view>
+    <view wx:if="{{slots.length}}" class="leave" bindtap="manageRoom">{{isHost ? '解散房间' : '退出房间'}}</view>
   </scroll-view>
+  <view wx:if="{{stage === 'room'}}" class="dock">
+    <text wx:if="{{error}}" class="body__err">{{error}}</text>
+    <button wx:if="{{reconnecting}}" class="retry" disabled="{{retrying}}" bindtap="retrySync">{{retrying ? '正在重试…' : '同步中断 · 将自动重连，点此重试'}}</button>
+    <view wx:elif="{{!slots.length}}">正在同步座位…</view>
+    <view wx:elif="{{status !== 'waiting'}}">正在同步对局…</view>
+    <block wx:else>
+      <view wx:if="{{pendingCount}}" class="pending-list">未准备：{{pendingNames}}</view>
+      <view wx:elif="{{!isHost && myReady}}">已准备，等待房主开局</view>
+      <view wx:if="{{isHost && waitForHumans && botsToFill}}">还差 {{botsToFill}} 位好友，关闭「等好友坐满」可用 AI 补位</view>
+      <button wx:if="{{isHost}}" class="btn-gold" disabled="{{busy || pendingCount > 0 || (waitForHumans && botsToFill > 0)}}" bindtap="onStart">{{busy ? '同步中…' : (botsToFill && !waitForHumans ? '开始对局 · AI 补 ' + botsToFill + ' 席' : '开始对局')}}</button>
+      <button wx:else class="btn-gold" disabled="{{busy}}" bindtap="onToggleReady">{{busy ? '同步中…' : (myReady ? '取消准备' : '准备')}}</button>
+    </block>
+  </view>
 </view>

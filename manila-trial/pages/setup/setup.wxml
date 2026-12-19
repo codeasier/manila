@@ -2,7 +2,7 @@
 <view class="setup" style="--status-bar: {{statusBarHeight}}px;">
   <view class="topbar">
     <view class="topbar__bg"></view>
-    <view class="topbar__inner" style="padding-top: {{statusBarHeight}}px;">
+    <view class="topbar__inner" style="padding-top: {{statusBarHeight}}px; height: {{navHeight}}px;">
       <view class="topbar__btn" bindtap="onBack" hover-class="topbar__btn--hover">
         <view class="topbar__arrow"></view>
       </view>
@@ -12,8 +12,16 @@
   </view>
 
   <scroll-view class="body" scroll-y>
-    <view wx:if="{{saved}}" class="block wood-card" bindtap="resumePractice"><text class="block__title">继续上局 · {{saved}} 人 ›</text></view>
-    <view class="block wood-card"><text class="block__title">快捷预设</text><view class="pref-options"><view class="pref" wx:for="{{presets}}" wx:key="name" data-i="{{index}}" bindtap="choosePreset">{{item.name}}</view></view></view>
+    <view wx:if="{{saved}}" class="block wood-card block__head" bindtap="resumePractice"><text class="block__title">继续上局 · {{saved}} 人 ›</text></view>
+    <view class="block wood-card">
+      <text class="block__title">快捷预设 · {{activePreset === -1 ? '自定义' : presets[activePreset].name}}</text>
+      <view class="opts">
+        <view wx:for="{{presets}}" wx:key="name" class="opt preset {{activePreset === index ? 'is-on' : ''}}" data-i="{{index}}" bindtap="choosePreset">
+          <text>{{item.name}}</text>
+          <text class="preset-detail">{{item.playerCount}}人 · {{item.guided ? '教学' : fields[0].labels[item.prefs[0]]}}</text>
+        </view>
+      </view>
+    </view>
     <!-- 人数 -->
     <view class="block wood-card">
       <text class="block__title">人数</text>
@@ -49,12 +57,11 @@
     </view>
 
     <view class="block wood-card">
-      <label style="display:flex;align-items:center;justify-content:space-between"><text class="block__title">新手教学</text><switch checked="{{guided}}" color="#d4af37" bindchange="onGuideChange" /></label>
-    </view>
-    <view class="block wood-card">
-      <view class="block__head" bindtap="toggleAdvanced"><text class="block__title">高级设置</text><text class="block__more">{{expanded ? '收起' : '展开'}}</text></view>
+      <view class="block__head" bindtap="toggleAdvanced"><text class="block__title">更多设置</text><text class="block__more">{{variantCount ? '变体 × ' + variantCount : '标准规则'}} · {{expanded ? '收起' : '展开'}}</text></view>
+      <text wx:if="{{!expanded && guided}}" class="block__note">新手教学已开启</text>
       <text wx:if="{{!expanded}}" class="block__note">{{fields[0].labels[prefs[0]]}}{{prefs[0] ? ' · ' + (guided ? '仅提醒' : fields[1].labels[prefs[1]]) : ''}}</text>
       <block wx:if="{{expanded}}">
+        <label class="block__head guide"><text class="block__title">新手教学</text><switch checked="{{guided}}" color="#d4af37" bindchange="onGuideChange" /></label>
         <view wx:for="{{fields}}" wx:key="name" wx:for-item="field" wx:for-index="row" class="pref-row">
           <text>{{field.name}}</text>
           <view wx:if="{{row === 1 && (guided || !prefs[0])}}" class="block__note">{{guided ? '教学中仅提醒' : '先选择每步时限'}}</view>
@@ -64,16 +71,13 @@
         </view>
         <text wx:if="{{prefs[1] === 2 && !guided}}" class="block__note">首次超时代一步，连续两次超时后持续托管，可随时取消。</text>
         <text wx:if="{{animationOff}}" class="block__note">全局动画已关闭，本局将跳过动画。</text>
-        <view class="pref-reset" bindtap="resetPrefs">恢复高级设置默认值</view>
+        <view class="pref-reset" bindtap="resetPrefs">重置时限与节奏</view>
       </block>
     </view>
     <!-- 规则变体 -->
-    <view class="block wood-card">
-      <view class="block__head" bindtap="onToggleVariants">
-        <text class="block__title">规则变体</text>
-        <text class="block__more">{{showVariants ? '收起' : '展开'}}</text>
-      </view>
-      <view wx:if="{{showVariants}}" class="variants">
+    <view wx:if="{{expanded}}" class="block wood-card">
+      <text class="block__title">规则变体</text>
+      <view class="variants">
         <view
           wx:for="{{variants}}"
           wx:key="key"
@@ -82,7 +86,7 @@
           bindtap="onToggleVariant"
         >
           <view class="variant__main">
-            <text class="variant__title">{{item.title}}</text>
+            <text class="variant__title">{{variantState[item.key] !== item.defaultOn ? '【变体】' : ''}}{{item.title}}</text>
             <text class="variant__desc">{{item.desc}}</text>
           </view>
           <view class="switch {{variantState[item.key] ? 'is-on' : ''}}">
@@ -99,7 +103,7 @@
     <view class="footer__bg"></view>
     <view class="footer__inner">
       <view class="btn-gold" bindtap="onStart">
-        <text class="btn-gold__text">开始对局</text>
+        <text class="btn-gold__text">开始对局{{variantCount ? ' · 变体 × ' + variantCount : ''}}</text>
       </view>
     </view>
   </view>

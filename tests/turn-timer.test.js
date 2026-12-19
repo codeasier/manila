@@ -40,15 +40,22 @@ function client(opts) {
     refresh: () => Promise.resolve(),
     pulseNow: () => { c.pulsed = (c.pulsed || 0) + 1; }
   };
-  page.data = c.data;
+  c.buildTurnClock = page.buildTurnClock;
   return c;
 }
 
 let n = 0;
+let failed = 0;
 function ok(name, fn) {
-  fn();
-  n++;
-  console.log('  ✓ ' + name);
+  try {
+    fn();
+    n++;
+    console.log('  ✓ ' + name);
+  } catch (e) {
+    failed++;
+    console.error('  ✗ ' + name, e);
+    process.exitCode = 1;
+  }
 }
 
 console.log('联机计时与托管');
@@ -107,12 +114,11 @@ ok('托管席位走 AI 驱动，不提交 TIMEOUT', () => {
   assert.match(c.data.awayHint, /已托管/);
 });
 
-ok('不是我自己的回合：不提交', () => {
+ok('心跳座位与引擎当前座位不一致：不提交', () => {
   const c = client();
   const seat = cur(c);
   const other = (seat + 1) % 3;
   c.me = other;
-  // 让 other 成为当前回合：直接伪造一个非当前座位的调用
   page.onPresence.call(c, { away: {}, auto: {}, remaining: 0 }, (seat + 2) % 3);
   assert.equal(c.submits.length, 0, '回合座位与引擎当前座位不一致时不动作');
 });
@@ -140,6 +146,7 @@ ok('服务端秒数会校准我的倒计时', () => {
   c.me = seat;
   page.onPresence.call(c, { away: {}, auto: {}, remaining: 7 }, seat);
   assert.equal(c.data.clockLeft, 7);
+  assert.deepEqual(c.data.turnClock, { text: '剩 7 秒', cls: 'is-urgent', live: true });
   assert.ok(c.synced > 0, '校准后应重新起表');
 });
 
@@ -149,7 +156,34 @@ ok('我已托管：本地不再起表', () => {
   c.me = seat;
   page.onPresence.call(c, { away: {}, auto: { [seat]: true }, remaining: 0 }, seat);
   assert.equal(c.data.meAuto, true);
+  assert.equal(c.data.turnClock.text, '');
+  assert.equal(c.synced || 0, 0);
   assert.equal(c.submits.length, 0);
+});
+
+ok('真实起表：心跳校时不重复震动，转托管后停止已有计时器', () => {
+  const c = client();
+  c.data.isMyTurn = true;
+  c.stopClock = page.stopClock;
+  c.syncClock = page.syncClock;
+  c.clockExpired = page.clockExpired;
+  const buzzes = [];
+  c.buzz = level => buzzes.push(level);
+  try {
+    for (const remaining of [10, 9, 5, 5, 3]) {
+      page.onPresence.call(c, { remaining }, cur(c));
+      assert.ok(c.clockTimer);
+      assert.equal(c.data.turnClock.text, `剩 ${remaining} 秒`);
+    }
+    assert.deepEqual(buzzes, ['light', 'medium', 'heavy']);
+    page.onPresence.call(c, { remaining: 2, auto: { [c.me]: true } }, cur(c));
+    assert.equal(c.data.turnClock.text, '');
+    assert.equal(c.driven, 1);
+    assert.equal(c.clockEnd, 0, '托管后旧计时器不应继续运行');
+    assert.equal(c.clockTimer, null);
+  } finally {
+    c.stopClock();
+  }
 });
 
 ok('我的回合超时后，本地计时归 0 只催心跳、不自行代打', () => {
@@ -169,5 +203,5 @@ ok('我的回合超时后，本地计时归 0 只催心跳、不自行代打', (
 });
 
 console.log('\n' + '='.repeat(50));
-console.log('通过 ' + n + ' 项');
+console.log(`通过 ${n} 项，失败 ${failed} 项`);
 console.log('='.repeat(50));

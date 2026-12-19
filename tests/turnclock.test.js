@@ -62,7 +62,7 @@ function client(over) {
   c.setData = (patch, cb) => { Object.assign(c.data, patch); if (cb) cb(); };
   // 页面方法挂在 Page 定义的对象上，实例要自己带上才能用 this.xxx 调用
   ['buildTurnClock', 'commit', 'render', 'syncClock', 'stopClock', 'playAnnounce',
-   'showTurnCue', 'resetDisp'].forEach((k) => {
+   'showTurnCue', 'resetDisp', 'placementStep', 'buzz'].forEach((k) => {
     if (pageObj[k]) c[k] = pageObj[k];
   });
   return c;
@@ -218,6 +218,7 @@ let asyncPending = 1;
 
   setTimeout(() => {
     clearInterval(iv);
+    c.stopClock();
     try {
       assert.ok(seen.length >= 5, '应采到多次跳秒');
       // 徽标上的数字必须与 clockLeft 完全一致
@@ -251,32 +252,34 @@ ok('动画关闭时：播报播完要补过场 + 推进（否则整局卡死）'
   c.timers = [];
   c.later = function (fn, ms) { c.timers.push({ fn, ms }); return c.timers.length; };
   c.resetDisp = function () { c.disp = { announce: null, turnCue: null, seq: 0 }; };
-  c.showTurnCue = function () { c.cued = true; };
-  c.pump = function () { c.pumped = true; };
+  const calls = [];
+  c.showTurnCue = () => calls.push('cue');
+  c.pump = () => calls.push('pump');
   c.render = function () {};
   c.quickSound = function () {};
   c.setData = (patch, cb) => { Object.assign(c.data, patch); if (cb) cb(); };
-  myTurnGame(c);
-
-  const TL = require('../manila-independent/pages/game/timeline');
-  const R = require('../manila-independent/engine/rules-data');
-  const ship = c.game.vs.ships.find((s) => E.cheapestFreeSlot(R.GOODS[s.goods].slots, s.crew) >= 0);
-  const slot = E.cheapestFreeSlot(R.GOODS[ship.goods].slots, ship.crew);
+  // 普通出价和放置没有横幅。最后一人放弃才触发竞拍结果。
+  assert.ok(E.apply(c.game, { type: 'BID', seat: 0, amount: 1 }).ok);
+  for (const seat of [1, 2]) assert.ok(E.apply(c.game, { type: 'PASS_AUCTION', seat }).ok);
   const seatBefore = E.currentSeat(c.game);
-
-  const ret = pageObj.commit.call(c, {
-    type: 'PLACE', seat: 0, spot: { kind: 'cargo', goods: ship.goods }, lane: ship.lane, slot
-  });
+  const ret = c.commit({ type: 'PASS_AUCTION', seat: seatBefore });
 
   assert.equal(ret, true, 'commit 必须返回 true —— clockExpired 用它判断代走是否成功');
   assert.ok(c.timers.length > 0, '应排出播报时间轴');
-  assert.ok(!c.pumped, '播报期间不该推进');
-
-  // 把所有定时器按时间顺序跑完，模拟播报结束
-  c.timers.sort((a, b) => a.ms - b.ms).forEach((t) => t.fn());
-
-  assert.equal(c.pumped, true, '播报结束后必须 pump，否则牌局卡死（实测复现过）');
-  assert.equal(c.cued, true, '播报结束后应补上「轮到谁」过场');
+  const steps = c.timers.slice().sort((a, b) => a.ms - b.ms);
+  const finish = steps.pop();
+  const visible = [];
+  for (const step of steps) {
+    step.fn();
+    if (c.disp.banner) visible.push(step.ms);
+    assert.equal(c.busy, true);
+    assert.deepEqual(calls, [], '播报期间不该推进');
+  }
+  assert.ok(visible.length && !c.disp.banner, '横幅应出现并自动消失');
+  assert.equal(steps[steps.length - 1].ms - visible[0], 720);
+  finish.fn();
+  assert.equal(c.busy, false);
+  assert.deepEqual(calls, ['cue', 'pump']);
   assert.notEqual(E.currentSeat(c.game), seatBefore, '引擎应已推进到下一位');
 });
 
@@ -288,8 +291,9 @@ ok('动画关闭时 commit 返回 true（不能因返回 undefined 被当成代�
   c.timers = [];
   c.later = function (fn, ms) { c.timers.push({ fn, ms }); return c.timers.length; };
   c.resetDisp = function () { c.disp = { announce: null, turnCue: null, seq: 0 }; };
-  c.showTurnCue = function () {};
-  c.pump = function () {};
+  const calls = [];
+  c.showTurnCue = () => calls.push('cue');
+  c.pump = () => calls.push('pump');
   c.render = function () {};
   c.quickSound = function () {};
   c.setData = (patch, cb) => { Object.assign(c.data, patch); if (cb) cb(); };
@@ -302,6 +306,9 @@ ok('动画关闭时 commit 返回 true（不能因返回 undefined 被当成代�
     type: 'PLACE', seat: 0, spot: { kind: 'cargo', goods: ship.goods }, lane: ship.lane, slot
   });
   assert.strictEqual(ret, true);
+  assert.notEqual(E.currentSeat(c.game), 0);
+  assert.equal(c.timers.length, 0);
+  assert.deepEqual(calls, ['cue', 'pump']);
 });
 
 function finish() {
@@ -315,9 +322,11 @@ ok('私密操作不上屏（股票是暗牌）', () => {
   });
 });
 
-ok('非私密操作都上屏', () => {
+ok('关键事件上屏，普通竞价和放置不打断操作', () => {
   const TL = require('../manila-independent/pages/game/timeline');
   const g = client().game;
+  assert.deepEqual([...TL.ANNOUNCE_TYPES].sort(), ['AUCTION_WON', 'AUCTION_NO_BID', 'ARRIVE', 'DOCK',
+    'PLUNDER', 'PIRATE_BOARD', 'PIRATE_DECIDE', 'PILOT_MOVE'].sort());
   TL.ANNOUNCE_TYPES.forEach((type) => {
     const ev = { type, seat: 0, amount: 3, goods: 'jade', price: 5, starts: [3, 3, 3], order: [0],
       spot: { kind: 'cargo', goods: 'jade' }, cost: 1, lane: 0, slot: 0, dice: [1, 2, 3],
@@ -326,10 +335,8 @@ ok('非私密操作都上屏', () => {
   });
 });
 
-ok('播报停留 1–2 秒（需求口径）', () => {
+ok('轮次过场仍停留 1–2 秒', () => {
   const TL = require('../manila-independent/pages/game/timeline');
-  assert.ok(TL.T.announce >= 1000 && TL.T.announce <= 2000,
-    `播报应停留 1–2 秒，实际 ${TL.T.announce}ms`);
   assert.ok(TL.T.turnCue >= 1000 && TL.T.turnCue <= 2000,
     `轮次过场应停留 1–2 秒，实际 ${TL.T.turnCue}ms`);
 });

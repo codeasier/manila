@@ -40,7 +40,8 @@ module.exports = {
     const x = bound(p.x - cx - (start.x - cx - camera.x) * ratio, r.width, scale);
     const y = bound(p.y - cy - (start.y - cy - camera.y) * ratio, r.height, scale);
     this.camera = { x, y, scale };
-    this.setData({ cameraStyle: `transform:translate(${x}px,${y}px) scale(${scale});transition:none;` });
+    const boardZoom = scale < 1 ? 'overview' : scale >= 1.4 ? 'detail' : 'normal';
+    this.setData({ boardZoom, cameraStyle: `transform:translate(${x}px,${y}px) scale(${scale});transition:none;` });
   },
 
   endBoardTouch(e) {
@@ -48,7 +49,7 @@ module.exports = {
     this.gesture = null;
     if (!g || g.multi || g.moved || e.touches.length || !e.changedTouches.length) return;
     const p = focus(e.changedTouches);
-    this.blockBoardTap = e.timeStamp - g.time >= 250 || Math.hypot(p.x - g.start.x, p.y - g.start.y) >= 8;
+    this.blockBoardTap = g.camera.scale < 1 || e.timeStamp - g.time >= 250 || Math.hypot(p.x - g.start.x, p.y - g.start.y) >= 8;
   },
 
   cancelBoardTouch() {
@@ -59,6 +60,6 @@ module.exports = {
   resetCamera() {
     this.gesture = null;
     this.camera = home;
-    if (this.data.cameraStyle) this.setData({ cameraStyle: '' });
+    if (this.data.cameraStyle) this.setData({ cameraStyle: '', boardZoom: 'normal' });
   }
 };
