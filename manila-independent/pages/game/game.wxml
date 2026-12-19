@@ -18,6 +18,11 @@
           <text class="stagecard__t">{{stageTitle}}</text>
           <view class="stagecard__row">
             <text class="stagecard__s">{{awayHint || stageSub}}</text>
+            <!-- 当前回合倒计时：轮次播报里直接给数字，不必去底栏找 -->
+            <view wx:if="{{turnClock.text}}" class="turnclock {{turnClock.cls}}">
+              <view wx:if="{{turnClock.live}}" class="turnclock__dot"></view>
+              <text class="turnclock__t">{{turnClock.text}}</text>
+            </view>
             <view wx:if="{{stageLive}}" class="livepill">
               <view class="livepill__dot"></view>
               <text class="livepill__t">进行中</text>
@@ -297,16 +302,27 @@
       <text class="banner-tip__t">{{banner.text}}</text>
       <text class="banner-tip__s">{{banner.sub}}</text>
     </view>
-
-    <!-- 玩家操作播报：先在大屏说清「谁做了什么」，再放过渡动画 -->
-    <view wx:if="{{announce}}" class="announce announce--{{announce.tone}}" key="{{announce.key}}">
-      <text class="announce__who">{{announce.who}}</text>
-      <text class="announce__title">{{announce.title}}</text>
-      <text wx:if="{{announce.detail}}" class="announce__detail">{{announce.detail}}</text>
-    </view>
     </view>
     </view>
     <view wx:if="{{cameraStyle}}" class="recenter" catchtap="resetCamera" aria-label="海图回中">◎</view>
+  </view>
+
+  <!-- ============ 玩家操作播报：整屏 ============
+       ⚠️ 必须放在 .board 之外、.game 的直接子级，和 .turncue 同一层。
+       原因：.map 带 transform（camera 缩放）会形成独立层叠上下文，
+       播报放在里面就永远排在操作弹窗（.mask z-50）下面，弹窗一开就看不见。
+
+       整屏而不是牌桌里的小卡片：玩家操作完别人必须一眼知道「谁做了什么」，
+       以前只有底栏那行小日志（单行 36rpx），基本会被忽略。
+       播报期间输入由 busy 锁住，播完自动收起，不需要点。 -->
+  <view wx:if="{{announce}}" class="announce announce--{{announce.tone}}" key="{{announce.key}}">
+    <view class="announce__scrim"></view>
+    <view class="announce__body">
+      <text wx:if="{{announce.who}}" class="announce__who">{{announce.who}}</text>
+      <text class="announce__title">{{announce.title}}</text>
+      <view wx:if="{{announce.detail}}" class="announce__rule"></view>
+      <text wx:if="{{announce.detail}}" class="announce__detail">{{announce.detail}}</text>
+    </view>
   </view>
 
   <!-- ============ 轮到玩家：整屏过场 ============
@@ -315,17 +331,21 @@
   <view wx:if="{{turnCue}}" class="turncue {{turnCue.mine ? 'is-mine' : ''}}" catchtap="noop" key="{{turnCue.key}}">
     <view class="turncue__scrim"></view>
     <view class="turncue__body">
-      <text class="turncue__label">{{turnCue.mine ? '轮到你' : '轮到'}}</text>
-      <text class="turncue__who">{{turnCue.who}}</text>
+      <text class="turncue__who">{{turnCue.mine ? '轮到你' : turnCue.who + ' 的回合'}}</text>
       <view class="turncue__rule"></view>
       <text class="turncue__what">{{turnCue.what}}</text>
+      <!-- 倒计时：过场与播报都要一眼看到还剩几秒，而不是去底栏找 -->
+      <view wx:if="{{turnClock.text}}" class="turnclock turnclock--cue {{turnClock.cls}}">
+        <view wx:if="{{turnClock.live}}" class="turnclock__dot"></view>
+        <text class="turnclock__t">{{turnClock.text}}</text>
+      </view>
     </view>
   </view>
 
   <!-- ============ 底部操作栏 ============
        小程序屏幅有限，选择类操作已全部迁入「操作弹窗」：底部只留
        「更多」入口 + 次操作 + 右侧主操作。
-       不需要看牌桌就能决定的选择（出价 / 买股 / 装货 / 摆船 / 进港顺序 /
+       不需要看牌桌就能决定的选择（出价 / 买股 / 装货 / 摆船 /
        海盗登船 / 劫掠去向）走弹窗；要看牌桌的操作（放置空位 / 领航 / 掷骰）
        直接在这条行动条上，不挡地图。
        这样牌桌高度不再随选项组数量忽高忽低，地图缩放也不会抖。 -->
@@ -345,7 +365,6 @@
       </view>
       <view wx:elif="{{panelType === 'place' && isMyTurn && !busy}}" class="actionbar is-hint">
         <text class="actionbar__t">点空位查看费用</text>
-        <text class="actionbar__s">双指缩放 · 再点确认</text>
       </view>
       <!-- 结算 / 终局：不看 isMyTurn（这两个阶段没有「轮到我」的概念，弹层收起后要有入口推进） -->
       <view wx:elif="{{!busy && (panelType === 'settle' || panelType === 'over')}}" class="actionbar is-gold {{primary.disabled ? 'is-disabled' : ''}}" bindtap="onPrimary">
@@ -359,7 +378,7 @@
       </view>
       <!-- 我的回合（选择类）：点一下打开/重新打开操作弹窗 -->
       <view wx:elif="{{sheetType && isMyTurn && !busy}}" class="actionbar is-gold {{opsOpen ? 'is-open' : ''}}" bindtap="onOpenOps">
-        <text class="actionbar__t">{{opsOpen ? primary.label : '轮到你 · ' + primary.label}}</text>
+        <text class="actionbar__t">{{primary.label}}</text>
         <text wx:if="{{primary.sub}}" class="actionbar__s">{{primary.sub}}</text>
       </view>
       <!-- 其余（等待别人 / 动画播放中） -->
@@ -385,7 +404,7 @@
   <!-- ============ 单行事件播报条 ============
        左侧小喇叭 + 最新动作日志；整条可点，点开弹出历史记录。 -->
   <view class="sysmsg" bindtap="onToggleLog">
-    <text class="watch {{online && onlineState !== 'synced' ? 'watch-warn' : isMyTurn && !busy ? 'watch-go' : ''}}">{{online && onlineState !== 'synced' ? (onlineState === 'connecting' ? '同步中' : '未连接') : busy ? '处理中' : isMyTurn ? '轮到你' : '动态'}}</text>
+    <text wx:if="{{online && onlineState === 'connecting'}}" class="watch watch-warn">连接中</text>
     <text class="sysmsg__t">{{online ? roomCode + ' · ' : ''}}{{onlineState === 'offline' ? '网络中断，正在重连' : onlineState === 'unauthorized' ? '请退出并重新登录' : latest}}</text>
     <text wx:if="{{autoPlaying && !online}}" class="log-link clock-alert" catchtap="takeBack">取消托管</text>
     <text wx:elif="{{canSkip}}" class="log-link" catchtap="skipAnimation">跳过动画 ›</text>
@@ -493,22 +512,19 @@
       </view>
       <view wx:if="{{online}}" class="moremenu__item {{meAuto ? 'is-on' : ''}} {{autoPending ? 'is-busy' : ''}}" bindtap="onToggleAuto">
         <text class="moremenu__t">{{meAuto ? '收回操作权' : '交给 AI 托管'}}</text>
-        <text class="moremenu__s">{{meAuto ? 'AI 正代你操作' : '暂时离开时用'}}</text>
       </view>
       <view class="moremenu__item" bindtap="onToggleLog">
         <text class="moremenu__t">对局日志</text>
-        <text class="moremenu__s">查看历史动作</text>
       </view>
       <view class="moremenu__item moremenu__item--danger" bindtap="onExit">
         <text class="moremenu__t">退出对局</text>
-        <text class="moremenu__s">{{online ? '可用房间号重新加入' : '进度保存在本机'}}</text>
       </view>
     </view>
   </view>
 
   <!-- ============ 操作弹窗（悬浮在牌桌之上）============
        只放「不需要看牌桌就能决定」的选择：出价金额、买哪种股票、装哪三种货、
-       三艘船起点、进港顺序、海盗登船/挤掉谁、劫掠去向。
+       三艘船起点、海盗登船/挤掉谁、劫掠去向。
        原先把这些选项横排在底栏，挤在 375 宽里每项只有 43px 高、标签还得滚动；
        改成居中弹窗后选项能做大做易点，牌桌也不再为选项组忽高忽低。 -->
   <view wx:if="{{opsOpen && sheetType}}" class="mask mask--ops" bindtap="onCloseOps">

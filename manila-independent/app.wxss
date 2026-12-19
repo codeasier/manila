@@ -2,17 +2,18 @@
    颜色全部取自素材像素采样，与美术稿保持一致 */
 
 page {
-  /* ============ 材质基准：对局 HUD 的深青底 + 金边浮雕 ============
-     三个主页面（大厅 / 好友约局 / 对局）共用这一套令牌，
-     以前各页各写一套暖棕木纹或深青蓝，导致进出房间像换了款游戏。
-     新增界面一律引用变量，不要再写裸色值。 */
-  --port-deep: #0b2126;      /* 页面最底：比 HUD 更深一档，压住整屏 */
-  --port-dark: #10292e;      /* 卡片底板 */
-  --port-base: #16393f;      /* 卡片中间调 */
-  --port-mid: #1d4a52;       /* 卡片顶部受光 */
-  --port-hi: #2a6468;        /* 高亮块 / 选中态 */
-  --port-line: #3f6b70;      /* 分割线 */
-  --port-edge: #527074;      /* 卡片描边 */
+  /* 胡桃木底板、银色辅件、金色主操作 */
+  --port-deep: #20120c;
+  --port-dark: #301c12;
+  --port-base: #422617;
+  --port-mid: #57341f;
+  --port-hi: #73482b;
+  --port-line: #896246;
+  --port-edge: #b89770;
+  --walnut: repeating-linear-gradient(176deg, rgba(255,218,159,.04) 0, transparent 3rpx, rgba(30,12,4,.09) 7rpx, transparent 13rpx), linear-gradient(180deg, var(--port-hi), var(--port-base) 54%, var(--port-dark));
+  --silver: linear-gradient(180deg, #fcf9ef, #d5d4cf 48%, #aaa9a5 51%, #dedbd1);
+  --silver-ink: #302820;
+  --gilt: linear-gradient(180deg, #fff0af, #efbb57 48%, #d99832 52%, #f5c465);
 
   /* 木纹（牌桌、大厅主视觉等需要暖色的局部） */
   --wood-deep: #2e1c10;
@@ -28,8 +29,8 @@ page {
   --text-gold-dim: #b8925a;
   --text-dark: #281203;
   --text-on-wood: #f5e3c0;
-  --text-on-port: #ccebe6;   /* 深青底上的正文 */
-  --text-on-port-dim: #9dc4bf; /* 深青底上的次要说明 */
+  --text-on-port: #fff1d8;
+  --text-on-port-dim: #e0c9ad;
 
   /* 金色强调（边框、按钮、标题） */
   --gold-bright: #fee181;
@@ -112,7 +113,7 @@ image {
     2rpx 2rpx 4rpx rgba(0, 0, 0, 0.45);
 }
 
-/* ============ 统一材质：深青底 + 金边浮雕 ============
+/* ============ 统一材质：胡桃木底 + 金边浮雕 ============
    取自对局 HUD 的 stagecard，三个主页面共用同一套层次：
    竖向木纹肌理 + 顶部受光 + 金边 + 内高光 + 外投影。
    只要换皮就改这里，不要在页面里重复写。 */
@@ -160,7 +161,7 @@ image {
   box-shadow: inset 0 2rpx 6rpx rgba(0, 0, 0, 0.35);
 }
 
-/* 卡片标题 / 说明文字，统一到深青底上的可读色 */
+/* 卡片标题 / 说明文字 */
 .port-card__title {
   display: block;
   font-size: 30rpx;

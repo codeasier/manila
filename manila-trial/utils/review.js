@@ -37,6 +37,7 @@ module.exports=function review(log){
   }
   collect();
   for(const act of log.steps){
+    if(act && act.type==='ARRIVE_ORDER') continue; // 旧战绩：掷骰时已自动进港
     if(act===null && game.phase===E.PHASE.PRICE_UP){settle();E.nextVoyage(game);}
     else {
       const res=act && E.apply(game,act);

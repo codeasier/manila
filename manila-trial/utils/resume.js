@@ -12,6 +12,7 @@ function restore(log){
   if(!log || !Array.isArray(log.steps)||![3,4,5].includes(log.init.playerCount)||!Number.isInteger(log.draws)||log.draws<0||log.draws>10000000) throw Error('存档异常');
   const game=E.createGame(log.init);
   for(const act of log.steps){
+    if(act && act.type==='ARRIVE_ORDER') continue; // 旧存档：掷骰时已自动进港
     if(act===null && game.phase===E.PHASE.PRICE_UP) E.nextVoyage(game);
     else if(!act||!E.apply(game,act).ok) throw Error('动作异常');
   }

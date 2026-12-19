@@ -527,7 +527,7 @@ test('越过 13 格才进港；正好停在 13 格不算进港', () => {
   assert.strictEqual(g.vs.harbor[0].lane, 0);
 });
 
-test('多船同轮进港：等待港务长决定顺序，进港顺序决定泊位', () => {
+test('两船同时进港：一次掷骰即按航道分配泊位并推进', () => {
   const g = toPlacePhase(4, 43);
   while (g.phase === E.PHASE.PLACE) E.apply(g, { type: 'PASS_PLACE', seat: E.currentSeat(g) });
 
@@ -539,34 +539,24 @@ test('多船同轮进港：等待港务长决定顺序，进港顺序决定泊�
   g._rng = () => (rolls[ri++] - 1) / 6 + 0.001;
   const r = E.apply(g, { type: 'ROLL', seat: 0 });
   assert.ok(r.ok);
-  assert.ok(r.events.some((e) => e.type === 'NEED_ARRIVE_ORDER'), '应要求港务长决定顺序');
-  assert.strictEqual(g.phase, E.PHASE.MOVE, '应停在移动阶段等待');
-  assert.strictEqual(g.vs.ships[0].arrived, false, '顺序未定前不应进港');
-
-  // 港务长决定船1 先到
-  const r2 = E.apply(g, { type: 'ARRIVE_ORDER', seat: 0, order: [1, 0] });
-  assert.ok(r2.ok, r2.reason);
-  assert.strictEqual(g.vs.harbor[0].lane, 1, '船1 应占泊位 A');
-  assert.strictEqual(g.vs.harbor[0].berth, 'A');
-  assert.strictEqual(g.vs.harbor[1].lane, 0, '船0 应占泊位 B');
-  assert.strictEqual(g.vs.harbor[1].berth, 'B');
+  assert.ok(!r.events.some(e => e.type === 'NEED_ARRIVE_ORDER'));
+  assert.deepStrictEqual(r.events.filter(e => e.type === 'ARRIVE').map(e => [e.lane, e.berth]), [[0,'A'],[1,'B']]);
+  assert.strictEqual(g.vs.movesDone, 1);
+  assert.strictEqual(E.apply(g, { type: 'ARRIVE_ORDER', seat: 0, order: [1, 0] }).ok, false);
+  assert.deepStrictEqual(g.vs.harbor.map(h => h.lane), [0, 1]);
 });
 
-test('非法进港顺序被拒绝', () => {
+test('三船同轮进港：自动停入 A、B、C', () => {
   const g = toPlacePhase(4, 44);
   while (g.phase === E.PHASE.PLACE) E.apply(g, { type: 'PASS_PLACE', seat: E.currentSeat(g) });
   g.vs.ships[0].pos = 12;
   g.vs.ships[1].pos = 12;
-  g.vs.ships[2].pos = 0;
-  const rolls = [6, 6, 1];
-  let ri = 0;
-  g._rng = () => (rolls[ri++] - 1) / 6 + 0.001;
-  E.apply(g, { type: 'ROLL', seat: 0 });
-
-  assert.strictEqual(E.apply(g, { type: 'ARRIVE_ORDER', seat: 0, order: [0] }).ok, false, '数量不符应被拒');
-  assert.strictEqual(E.apply(g, { type: 'ARRIVE_ORDER', seat: 0, order: [0, 0] }).ok, false, '重复应被拒');
-  assert.strictEqual(E.apply(g, { type: 'ARRIVE_ORDER', seat: 0, order: [0, 2] }).ok, false, '含非待进港船应被拒');
-  assert.strictEqual(E.apply(g, { type: 'ARRIVE_ORDER', seat: 1, order: [0, 1] }).ok, false, '非港务长应被拒');
+  g.vs.ships[2].pos = 12;
+  g._rng = () => 0.99;
+  const r = E.apply(g, { type: 'ROLL', seat: 0 });
+  assert.ok(r.ok);
+  assert.deepStrictEqual(g.vs.harbor.map(h => [h.lane, h.berth]), [[0,'A'],[1,'B'],[2,'C']]);
+  assert.ok(g.vs.ships.every(s => s.arrived));
 });
 
 // ---------------------------------------------------------------------------
@@ -1115,7 +1105,7 @@ test('ARRIVE 带 byPilot；DOCK 带原因；PLUNDER 带去向', () => {
     const acts = E.legalActions(g2, seat);
     const pass = acts.find((a) => a.type === 'PASS_PLACE' || a.type === 'PIRATE_SKIP' || a.type === 'PILOT_SKIP');
     E.apply(g2, pass || acts[0]);
-    if (g2.phase === E.PHASE.MOVE && !g2.vs.pendingArrive && E.currentSeat(g2) === seat) {
+    if (g2.phase === E.PHASE.MOVE && E.currentSeat(g2) === seat) {
       E.apply(g2, { type: 'ROLL', seat });
     }
   }

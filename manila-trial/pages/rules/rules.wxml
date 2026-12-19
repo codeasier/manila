@@ -1,4 +1,4 @@
-<!-- 规则速查页：四个页签（流程 / 点位数值 / 细则 / 存疑） -->
+<!-- 规则速查：流程 / 点位数值 / 细则 -->
 <view class="rules">
   <nav-bar title="规则速查" subtitle="《马尼拉》Manila · 2005" />
 
@@ -197,31 +197,6 @@
           <view wx:for="{{item.items}}" wx:for-item="line" wx:key="*this" class="bullet">
             <text class="bullet__dot"></text>
             <text class="bullet__text">{{line}}</text>
-          </view>
-        </view>
-      </view>
-    </view>
-
-    <!-- ============ 存疑 ============ -->
-    <view wx:if="{{activeTab === 'open'}}" class="pane">
-      <view class="warn">
-        <text class="warn__text">以下规则点在多份资料之间存在出入，开发规则引擎前需逐条确认。数值以官方规则书为准。</text>
-      </view>
-
-      <view wx:for="{{openQuestions}}" wx:key="id" class="qa">
-        <view class="qa__head" data-id="{{item.id}}" bindtap="onToggleQuestion">
-          <text class="qa__id">{{item.id}}</text>
-          <text class="qa__title">{{item.title}}</text>
-          <view class="qa__toggle {{expanded[item.id] ? 'is-open' : ''}}"></view>
-        </view>
-        <view wx:if="{{expanded[item.id]}}" class="qa__body">
-          <view class="qa__row">
-            <text class="qa__label">出入</text>
-            <text class="qa__text">{{item.detail}}</text>
-          </view>
-          <view class="qa__row">
-            <text class="qa__label qa__label--plan">处理</text>
-            <text class="qa__text">{{item.plan}}</text>
           </view>
         </view>
       </view>

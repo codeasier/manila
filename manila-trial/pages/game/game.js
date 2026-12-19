@@ -113,7 +113,7 @@ Page({
     log: [],
     showEV: true,
     showLoan: false,
-    // 操作弹窗（局部信息决策：出价 / 买股 / 装货 / 摆船 / 进港顺序 / 海盗登船 / 劫掠去向）
+    // 操作弹窗（出价 / 买股 / 装货 / 摆船 / 海盗登船 / 劫掠去向）
     opsOpen: false,
     sheetType: '',
     // 资产弹窗（帮众 / 股票 / 骰子 从底部搬进弹层，把高度还给牌桌）
@@ -452,6 +452,12 @@ Page({
     patch.awayHint = away[seat]
       ? `${seat + 1}号离线 · ${info.remaining != null ? info.remaining + '秒后' : ''}代走`
       : (auto[seat] && seat >= 0 ? `${seat + 1}号已托管 · AI 代操作中` : '');
+    // 心跳改了 clockLeft / meAuto，左上角徽标要跟着重算（它读的是 turnClock）。
+    // ⚠️ this.game 可能还没建好（联机刚拿到 room_state 之前），此时跳过。
+    if (this.game && typeof this.buildTurnClock === 'function') {
+      const seat0 = E.currentSeat(this.game);
+      patch.turnClock = this.buildTurnClock(seat0, seat0 === me);
+    }
     this.setData(patch, () => {
       if (this.dead) return;
       // 我的回合：把本地计时器对齐到服务端给的秒数。
@@ -501,6 +507,9 @@ Page({
     if (this.playingEvents) return;
     let applied = 0;
     let animation;
+    // 没有动画事件的动作（出价 / 买股 / 放置 / 登船…）攒起来统一播报，
+    // 否则它们只会出现在底栏日志里 —— 别的玩家做了什么完全看不出来。
+    const announced = [];
     const processRow = (row) => {
       if (Number(row.seq) !== this.replayed + 1) return;
       this.replayed++;
@@ -512,7 +521,7 @@ Page({
         if (!act) return;
         if (!restoring) wx.showToast({title:`${act.seat+1}号离线，AI 代操作`,icon:'none'});
       }
-      if (!act || !act.type) return;
+      if (!act || !act.type || act.type === 'ARRIVE_ORDER') return; // 旧记录已在掷骰时进港
       if (act.type === 'NEXT_VOYAGE') {
         if (this.game.phase === E.PHASE.PRICE_UP) E.nextVoyage(this.game);
         applied += 1;
@@ -525,9 +534,9 @@ Page({
         applied += 1;
         const animate = this.animOn && res.events.some(e => ['ROLL','PLUNDER','ARRIVE','DOCK','PILOT_MOVE','PIRATE_BOARD'].includes(e.type));
         if (!restoring && !animate) this.quickSound(res.events);
-        if (!restoring && animate) {
-          animation = {events:res.events, phase};
-        }
+        if (restoring) return;
+        if (animate) animation = {events:res.events, phase};
+        else announced.push(...res.events);
       } catch (e) { return; }
     };
     while (queue.length && !animation) {
@@ -537,18 +546,28 @@ Page({
     if (animation) {
       this.setData({choicePick:{}, cargoPick:[], pilotMoves:[], settleHidden:false});
       this.turnKey = null; // 动画播完后要重新判一次回合归属
-      return this.playEvents(animation.events, animation.phase);
+      // 这批里前面几条只有播报的动作（出价 / 放置…）不能因为后面跟着一条
+      // 带动画的就丢掉 —— 先播完它们，再放动画。
+      const run = () => this.playEvents(animation.events, animation.phase);
+      if (announced.length) return this.playAnnounce(announced, run);
+      return run();
     }
     if (applied) this.setData({choicePick:{}, cargoPick:[], pilotMoves:[], starts:[3,3,3], startsSum:9, settleHidden:false});
     this.resetDisp();
-    if (!restoring) this.showTurnCue();
-    this.render();
-    if (this.game.phase === E.PHASE.GAME_OVER) {
-      this.onGameOver();
-      return;
-    }
-    // 轮到 AI 席位时推进一下（先到先得，其余端重放同一条日志）
-    this.driveOnlineAI();
+    // 收尾：播报 → 过场 → 渲染 → 推进。播报期间同样锁输入，播完才放行。
+    const settle = () => {
+      if (this.dead) return;
+      if (!restoring) this.showTurnCue();
+      this.render();
+      if (this.game.phase === E.PHASE.GAME_OVER) {
+        this.onGameOver();
+        return;
+      }
+      // 轮到 AI 席位时推进一下（先到先得，其余端重放同一条日志）
+      this.driveOnlineAI();
+    };
+    if (!restoring && announced.length) return this.playAnnounce(announced, settle);
+    settle();
   },
 
   chooseClock() {
@@ -620,7 +639,17 @@ Page({
       if (this.clockEnd !== end || this.dead || this.backgrounded) return;
       const ms = end - Date.now();
       const left = Math.max(0,Math.ceil(ms/1000));
-      if (left !== d.clockLeft) this.setData({clockLeft:left});
+      // ⚠️ 必须比 this.data.clockLeft 而不是闭包里的 d.clockLeft：d 是起表时的快照，
+      // 用它比会一直拿到旧值，徽标上的秒数会滞后一秒（实测显示 30 而实际已过 1 秒）。
+      // ⚠️ 徽标为空也要补：起表那一刻 left 恰好等于 clockLeft，条件不成立就跳过，
+      // 徽标会空上整整一秒（实测：起表后第一秒 turnClock 是 undefined）。
+      // ⚠️ this.game 可能还没建好（联机开局前 / 只调了计时器的场景），此时没有座位可取。
+      const badge = this.game
+        ? this.buildTurnClock(E.currentSeat(this.game), this.data.isMyTurn, left)
+        : null;
+      if (left !== this.data.clockLeft || (badge && (!this.data.turnClock || this.data.turnClock.text !== badge.text))) {
+        this.setData(badge ? { clockLeft: left, turnClock: badge } : { clockLeft: left });
+      }
       if (left) this.clockTimer = setTimeout(tick,ms-(left-1)*1000);
       else this.clockExpired();
     };
@@ -831,6 +860,55 @@ Page({
     return -1;
   },
 
+  /**
+   * 左上角阶段卡与轮次过场里的倒计时徽标。
+   *
+   * 模板早就引用了 turnClock，但这里一直没赋值 —— 结果阶段卡副标题行空着，
+   * 过场里也不显示还剩几秒，倒计时只藏在底栏那行 36rpx 的小字里。
+   *
+   * 三种口径（模板按 cls / live 区分）：
+   *   · 轮到我且没在播动画：逐秒跳的数字，最后 10 秒转红（live + is-urgent）
+   *   · 别人的回合 / 动画播放中：只写规则本身（「30 秒/步」），不跳秒 ——
+   *     联机时别人的时钟由服务端心跳下发，本地不去猜
+   *   · 不限时 / 结算 / 终局：不显示（text 为空，模板直接不渲染）
+   *
+   * @param {number} turnSeat 当前该谁操作（-1 = 没有）
+   * @param {boolean} isMyTurn 是否轮到我
+   * @param {number} [leftOverride] 剩余秒数。计时器里必须显式传：
+   *        setData 还没生效时 this.data.clockLeft 还是旧值，读它会让徽标滞后一秒
+   * @returns {{text:string, cls:string, live:boolean}}
+   */
+  buildTurnClock(turnSeat, isMyTurn, leftOverride) {
+    const d = this.data;
+    const g = this.game;
+    const none = { text: '', cls: '', live: false };
+    // 结算与终局没有「轮次」，不该挂着倒计时
+    if (g.phase === E.PHASE.PRICE_UP || g.phase === E.PHASE.GAME_OVER) return none;
+    // 不限时：连规则文案都不必占位置
+    if (!d.clockLimit) return none;
+    // 联机被托管：AI 代打，没有「我的倒计时」
+    if (d.online && d.meAuto) return none;
+    if (turnSeat < 0) return none;
+
+    // 我的回合：播动画/播报期间时钟是停的（syncClock 遇到 busy 会 stopClock），
+    // 这时显示逐秒数字会误导 —— 改用规则文案，等动画放完再跳秒。
+    const live = isMyTurn && !this.busy;
+    if (live) {
+      const src = leftOverride === undefined ? d.clockLeft : leftOverride;
+      const left = Math.max(0, src | 0);
+      return {
+        text: `剩 ${left} 秒`,
+        cls: left <= 10 ? 'is-urgent' : '',
+        live: true
+      };
+    }
+    return {
+      text: d.online ? (d.turnLimitText || `${d.clockLimit} 秒/步`) : `${d.clockLimit} 秒/步`,
+      cls: 'is-idle',
+      live: false
+    };
+  },
+
   render() {
     if (this.dead) return;
     const g = this.game;
@@ -874,7 +952,9 @@ Page({
       busy: !!this.busy,
       canSkip: !!this.playingEvents,
       latest: g.log.length ? g.log[g.log.length - 1].text : '',
-      log: g.log.slice(-40).reverse()
+      log: g.log.slice(-40).reverse(),
+      // 左上角阶段卡 + 轮次过场里的倒计时徽标
+      turnClock: this.buildTurnClock(turnSeat, isMyTurn)
     };
 
     Object.assign(patch, V.buildBoard(ctx));
@@ -1052,8 +1132,24 @@ Page({
     });
 
     if (!this.animOn) this.quickSound(res.events);
+    // 动画关掉了，但「谁做了什么」仍要整屏播报 —— 以前这条分支直接推进，
+    // 别人的操作只会出现在底栏那行小日志里，等于没有提示。
+    // 顺序仍是「先播报、再交给流程」，所以不会和「轮到谁」过场叠在一起。
     if (!this.animOn || !res.events || !res.events.length) {
       this.resetDisp();
+      // ⚠️ 播完必须补上「过场 + pump」。playAnnounce 不传 done 时播完什么都不做，
+      // 以前这里直接 return —— 动画一关，每一步操作播报完就没人推进牌局了
+      // （实测：提交后引擎座位已换，但没排 AI 定时器，牌局直接卡死）。
+      // ⚠️ 也必须 return true：clockExpired 用 `!this.commit(...)` 判断代走是否成功，
+      // 返回 undefined 会被当成失败，白白触发「取消托管」。
+      if (TL.willAnnounce(res.events)) {
+        this.playAnnounce(res.events, () => {
+          if (this.dead) return;
+          this.showTurnCue();
+          this.pump();
+        });
+        return true;
+      }
       this.showTurnCue();
       this.pump();
       return true;
@@ -1195,7 +1291,7 @@ Page({
         d.turnCue = null;
         this.render();
       }
-    }, 1100 / (this.playRate || 1));
+    }, TL.T.turnCue / (this.playRate || 1));
     if (mine) this.buzz('heavy');
     return true;
   },
@@ -1257,6 +1353,49 @@ Page({
 
   skipAnimation() {
     if (this.finishAnimation && !this.dead) this.finishAnimation();
+  },
+
+  /**
+   * 只播报、不放动画：整屏说清「谁做了什么」，播完再交还流程。
+   *
+   * 用于「动画关掉」与「联机重放一条没有动画事件的动作」两种场景 ——
+   * 这两种场景以前都是静默 render，别人的操作只在底栏日志里闪一行小字。
+   * 播报期间同样锁输入（busy），避免玩家在播报上误触。
+   *
+   * @param {object[]} events 引擎事件
+   * @param {function} [done] 播完后的回调（省略则什么都不做）
+   */
+  playAnnounce(events, done) {
+    if (this.dead) return;
+    const plan = TL.buildAnnounceTimeline({ events, disp: this.disp, game: this.game });
+    if (!plan.steps.length) {
+      if (done) done();
+      return;
+    }
+    this.playingEvents = true;
+    this.busy = true;
+    this.render();
+
+    const handles = [];
+    const finish = () => {
+      if (this.finishAnimation !== finish) return;
+      this.finishAnimation = null;
+      handles.forEach(id => clearTimeout(id));
+      this.timers = this.timers.filter(id => !handles.includes(id));
+      this.playingEvents = false;
+      this.busy = false;
+      this.resetDisp();
+      if (done) done();
+    };
+    this.finishAnimation = finish;
+    plan.steps.forEach((s) => {
+      handles.push(this.later(() => {
+        if (this.finishAnimation !== finish) return;
+        s.fn();
+        this.render();
+      }, s.t / (this.playRate || 1)));
+    });
+    handles.push(this.later(finish, plan.total / (this.playRate || 1)));
   },
 
   // -------------------------------------------------------------------------
@@ -1383,11 +1522,6 @@ Page({
         return this.commit({ type: 'PASS_PLACE', seat: this.me });
       case 'roll':
         return this.commit({ type: 'ROLL', seat: this.me });
-      case 'arriveOrder': {
-        const raw = this.data.choicePick.order;
-        const order = (raw === undefined ? '' : String(raw)).split(',').map((x) => parseInt(x, 10));
-        return this.commit({ type: 'ARRIVE_ORDER', seat: this.me, order });
-      }
       case 'pirateBoard': {
         // 船满时走官方变体：面板会给出 boardEject（航线 + 要挤掉的舱位）
         const eject = this.data.boardEject;

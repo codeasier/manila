@@ -193,6 +193,32 @@ if (scenario === 'place') {
   advanceTo((g) => g.phase === E.PHASE.PLACE && E.currentSeat(g) !== 0);
   page.disp.turnCue = { key: 1, who: '老周', what: '放置手下', mine: false };
   page.render();
+} else if (scenario === 'clock-mine') {
+  // 我的回合 + 倒计时徽标：左上角阶段卡与过场里都应出现「剩 N 秒」
+  advanceTo((g) => g.phase === E.PHASE.PLACE && E.currentSeat(g) === 0);
+  page.setData({ clockLimit: 30, clockLeft: 24 });
+  page.disp.turnCue = { key: 1, who: '你', what: '放置手下', mine: true };
+  page.render();
+  // 预览不走 syncClock（它会按 clockLimit 重新起表），这里直接钉住徽标
+  page.setData({ turnClock: page.buildTurnClock(E.currentSeat(page.game), true, 24) });
+} else if (scenario === 'clock-urgent') {
+  // 最后 10 秒：徽标应转红
+  advanceTo((g) => g.phase === E.PHASE.PLACE && E.currentSeat(g) === 0);
+  page.setData({ clockLimit: 30, clockLeft: 7 });
+  page.disp.turnCue = { key: 1, who: '你', what: '放置手下', mine: true };
+  page.render();
+  page.setData({ turnClock: page.buildTurnClock(E.currentSeat(page.game), true, 7) });
+} else if (scenario === 'clock-other') {
+  // 别人的回合：徽标只显示规则文案，不跳秒
+  advanceTo((g) => g.phase === E.PHASE.PLACE && E.currentSeat(g) !== 0);
+  page.setData({ clockLimit: 30, clockLeft: 30 });
+  page.disp.turnCue = { key: 1, who: '老周', what: '放置手下', mine: false };
+  page.render();
+} else if (scenario === 'clock-none') {
+  // 不限时：不应出现倒计时徽标
+  advanceTo((g) => g.phase === E.PHASE.PLACE && E.currentSeat(g) === 0);
+  page.setData({ clockLimit: 0, clockLeft: 0 });
+  page.render();
 } else if (scenario === 'turncue-mine') {
   // 轮到我自己：过场应更醒目（金色加粗描边）
   advanceTo((g) => g.phase === E.PHASE.PLACE && E.currentSeat(g) === 0);

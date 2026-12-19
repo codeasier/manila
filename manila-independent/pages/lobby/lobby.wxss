@@ -17,7 +17,7 @@
   overflow: hidden;
   display: flex;
   flex-direction: column;
-  /* 深海青底：与对局 HUD 同一套材质（原先这里是暖棕木纹，进出房间像换了款游戏） */
+  /* 港口插画过渡到木质底板 */
   background:
     repeating-linear-gradient(
       90deg,
@@ -26,7 +26,7 @@
       rgba(0, 0, 0, 0.03) 2rpx,
       rgba(0, 0, 0, 0.03) 10rpx
     ),
-    linear-gradient(180deg, #1d4a52 0%, #16393f 45%, #0b2126 100%);
+    linear-gradient(180deg, var(--port-mid), var(--port-base) 45%, var(--port-deep));
 }
 
 /* ============ 海港主视觉 ============
@@ -55,7 +55,7 @@
   animation:harborShine 3.6s ease-in-out infinite;
 }
 .glint--blue {
-  background:linear-gradient(90deg,transparent,#daffff,transparent);
+  background:linear-gradient(90deg,transparent,#fff7df,transparent);
   box-shadow:0 0 5rpx rgba(171,246,255,.38); animation-duration:4.7s;
 }
 @keyframes harborShine {
@@ -78,12 +78,12 @@
   right: 0;
   bottom: 0;
   height: 110rpx;
-  background: linear-gradient(to bottom, rgba(11, 33, 38, 0) 0%, rgba(11, 33, 38, 0.55) 55%, #0b2126 100%);
+  background: linear-gradient(to bottom, transparent, rgba(32,18,12,.55) 55%, var(--port-deep));
   z-index: 2;
   pointer-events: none;
 }
 
-/* ============ 顶栏：深青半透明渐变，浮在插画之上 ============ */
+/* 顶栏 */
 .header {
   position: absolute;
   left: 0;
@@ -101,7 +101,7 @@
   right: 0;
   top: 0;
   bottom: 0;
-  background: linear-gradient(180deg, rgba(16, 41, 46, 0.94) 0%, rgba(22, 57, 63, 0.86) 100%);
+  background: var(--walnut);
   border-bottom: 1px solid rgba(212, 175, 55, 0.45);
   box-shadow: 0 4rpx 16rpx rgba(0, 0, 0, 0.45);
 }
@@ -212,7 +212,7 @@
   text-overflow: ellipsis;
 }
 
-/* ---- 货币胶囊：深青底 + 细金边，与 HUD 同一材质 ---- */
+/* 货币胶囊 */
 .header .header__title {display:none;}
 .header .header__id {overflow:hidden; margin:0 10rpx;}
 .header .wallet {height:34rpx;max-width:152rpx;overflow:hidden;}
@@ -232,7 +232,7 @@
   height: 42rpx;
   padding: 0 10rpx 0 4rpx;
   border-radius: 21rpx;
-  background: linear-gradient(180deg, rgba(29, 74, 82, 0.95) 0%, rgba(16, 41, 46, 0.95) 100%);
+  background: linear-gradient(180deg, var(--port-deep), var(--port-base));
   border: 2rpx solid rgba(212, 175, 55, 0.55);
   box-shadow: inset 0 1rpx 0 rgba(255, 233, 168, 0.24), 0 2rpx 5rpx rgba(0, 0, 0, 0.5);
 }
@@ -285,10 +285,10 @@
   border:2rpx solid #583818; display:flex; align-items:center; justify-content:center;
 }
 .edit-pencil { width:15rpx; height:5rpx; background:#49301b; transform:rotate(-45deg); border-right:3rpx double #ffda82; }
-.shortcuts .shortcut.shortcut-down { background:#126363; border-color:#fff0ab; }
+.shortcuts .shortcut.shortcut-down { background:var(--port-deep); border-color:#fff0ab; }
 .deck__grid .mode-room .card__title,.deck__grid .mode-ai .card__title { font-size:34rpx; letter-spacing:2rpx; }
 .deck__grid .mode-room .card__desc { color:#fff0c9; }
-.deck__grid .mode-ai .card__desc { color:#c5f6ef; }
+.deck__grid .mode-ai .card__desc { color:#eae5d9; }
 @media (max-height: 650px) {
   .deck__grid .mode-room .card__title,.deck__grid .mode-ai .card__title { font-size:29rpx; }
 }
@@ -309,7 +309,7 @@
   align-items: center;
   justify-content: center;
   border-radius: 50%;
-  background: linear-gradient(180deg, rgba(29, 74, 82, 0.92) 0%, rgba(16, 41, 46, 0.92) 100%);
+  background: var(--walnut);
   border: 4rpx solid #d4af37;
   box-shadow:
     inset 0 2rpx 4rpx rgba(255, 240, 190, 0.28),
@@ -324,15 +324,15 @@
 }
 
 .shortcut__icon {display:block;width:44rpx;height:44rpx;flex:none;}
-.profile-mask {position:fixed;top:0;bottom:0;left:0;right:0;z-index:9999;background:rgba(4,15,20,.78);display:flex;justify-content:center;align-items:center;}
-.captain {display:block;width:600rpx;padding:36rpx;text-align:center;color:#ffe3ad;background:#123942;border:3rpx solid #d4a455;border-radius:28rpx;font-size:34rpx;}
+.profile-mask {position:fixed;top:0;bottom:0;left:0;right:0;z-index:9999;background:rgba(20,10,4,.78);display:flex;justify-content:center;align-items:center;}
+.captain {display:block;width:600rpx;padding:36rpx;text-align:center;color:#ffe3ad;background:var(--walnut);border:3rpx solid #d4a455;border-radius:28rpx;font-size:34rpx;}
 .captain button {background:transparent;color:#ffdc93;font-size:28rpx;}
 .captain button::after {border:none;}
 .captain image {display:block;width:136rpx;height:136rpx;margin:24rpx auto 0;border-radius:50%;border:4rpx solid #dbad64;}
-.captain input {height:90rpx;background:#082833;color:white;border-radius:16rpx;margin:20rpx 0;font-size:30rpx;}
+.captain input {height:90rpx;background:var(--port-deep);color:white;border-radius:16rpx;margin:20rpx 0;font-size:30rpx;}
 .captain-actions {display:flex;gap:18rpx;}
-.captain-actions button {flex:1;background:#20505c;}
-.captain-actions button:last-child {background:#ffd583;color:#48280e;}
+.captain-actions button {flex:1;background:var(--silver);color:var(--silver-ink);}
+.captain-actions button:last-child {background:var(--gilt);color:#48280e;}
 
 /* ============ 下半部：卡片 + 跑马灯 ============
    flex:1 自动填满 hero 以下的剩余空间；跑马灯用 margin-top:auto 推到最底，
@@ -352,10 +352,10 @@
 .deck .deck__grid { grid-template-rows: 1.55fr 1fr; }
 .deck .card { min-height:0; min-width:0; border-radius:22rpx; }
 .deck .mode-room, .deck .mode-ai { order:-1; flex-direction:column; justify-content:center; text-align:center; gap:4rpx; }
-.deck .save-menu {position:absolute;right:10rpx;top:10rpx;z-index:5;padding:16rpx 14rpx;color:#ffe1a2;background:#0f2e34;border:2rpx solid #3f6b70;border-radius:14rpx;font-size:22rpx;}
+.deck .save-menu {position:absolute;right:10rpx;top:10rpx;z-index:5;padding:16rpx 14rpx;color:#ffe1a2;background:var(--port-dark);border:2rpx solid var(--port-edge);border-radius:14rpx;font-size:22rpx;}
 /* 两个模式卡统一到同一材质，只用明度区分：好友约局稍亮（主推），单人练习稍沉 */
-.deck .mode-ai { background:linear-gradient(155deg,#1d4a52,#10292e); }
-.deck .mode-room { background:linear-gradient(155deg,#2a6468,#14343a); }
+.deck .mode-ai { background:var(--walnut); border-color:#d5d4cf; }
+.deck .mode-room { background:var(--walnut); border-color:var(--gold-bright); }
 .deck .card__en {display:none;}
 .deck .mode-room .card__art,.deck .mode-ai .card__art {position:static;transform:none;height:43%;width:42%;margin:0;}
 .deck .card__body {padding:0;margin:0;flex:0 1 auto;min-width:0;}
@@ -412,7 +412,7 @@
       rgba(0, 0, 0, 0.045) 2rpx,
       rgba(0, 0, 0, 0.045) 10rpx
     ),
-    linear-gradient(180deg, #2a6468 0%, #1d4a52 55%, #10292e 100%);
+    linear-gradient(180deg, var(--port-hi), var(--port-mid) 55%, var(--port-dark));
   border: 3rpx solid var(--gold-edge, #d4af37);
   box-shadow:
     inset 0 0 0 2rpx rgba(0, 0, 0, 0.3),

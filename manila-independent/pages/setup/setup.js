@@ -37,19 +37,19 @@ const VARIANT_INFO = [
   {
     key: 'passLocksWholeVoyage',
     title: '放弃放置后整航程不能再放',
-    desc: '关闭后改为只有本轮不能再放（存疑点 Q1）',
+    desc: '关闭后，下轮可继续放置',
     defaultOn: true
   },
   {
     key: 'overflowToDock',
     title: '港口占满后进港的船转进船坞',
-    desc: '关闭后该船不进坞（存疑点 Q4）',
+    desc: '关闭后，该船不进坞',
     defaultOn: true
   },
   {
     key: 'remainderTo',
     title: '平分余数归钱箱',
-    desc: '关闭后余数归港务长（存疑点 Q7，现有数值下不会出现余数）',
+    desc: '关闭后，余款归港务长',
     defaultOn: true
   }
 ];

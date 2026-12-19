@@ -248,7 +248,6 @@ function startVoyage(state) {
     plunderPos: 0,
     plunderDecisions: {},
     dice: null, // 由 ROLL 写入；跨步骤保留，供 UI 展示上一次掷骰结果
-    pendingArrive: null,
     settle: null
   };
 
@@ -465,19 +464,6 @@ function validate(state, action) {
     case 'ROLL': {
       if (state.phase !== PHASE.MOVE) return fail('当前不在移动阶段');
       if (action.seat !== state.harborMaster) return fail('只有港务长可以掷骰');
-      if (vs.pendingArrive) return fail('需先决定进港顺序');
-      return ok();
-    }
-    case 'ARRIVE_ORDER': {
-      if (state.phase !== PHASE.MOVE) return fail('当前不在移动阶段');
-      if (action.seat !== state.harborMaster) return fail('只有港务长可以决定进港顺序');
-      const pending = vs.pendingArrive;
-      if (!pending) return fail('当前没有待进港的船');
-      if (!Array.isArray(action.order) || action.order.length !== pending.length) {
-        return fail('进港顺序数量不符');
-      }
-      if (new Set(action.order).size !== pending.length) return fail('进港顺序不能重复');
-      if (!pending.every((l) => action.order.indexOf(l) >= 0)) return fail('进港顺序必须覆盖所有待进港的船');
       return ok();
     }
 
@@ -871,28 +857,8 @@ const HANDLERS = {
     const to = [0, 1, 2].map((i) => (vs.ships[i] ? vs.ships[i].pos : 0));
     events[events.length - 1].to = to;
 
-    if (arriving.length === 0) {
-      afterMove(state, events);
-      return;
-    }
-    if (arriving.length === 1) {
-      arrive(state, arriving[0], events);
-      afterMove(state, events);
-      return;
-    }
-    // 多船同轮进港：由港务长决定顺序
-    vs.pendingArrive = arriving;
-    events.push({ type: 'NEED_ARRIVE_ORDER', lanes: arriving.slice() });
-    pushLog(state, '多船同时进港，等待港务长决定顺序');
-  },
-
-  ARRIVE_ORDER(state, action, events) {
-    const vs = state.vs;
-    const order = action.order;
-    // 界面要播报「谁决定了进港顺序」，事件里必须带上座位与顺序
-    events.push({ type: 'ARRIVE_ORDER', seat: action.seat, order: order.slice() });
-    for (let i = 0; i < order.length; i++) arrive(state, order[i], events);
-    vs.pendingArrive = null;
+    // 航道从左到右收集；所有船停妥后再处理海盗和结算。
+    for (const lane of arriving) arrive(state, lane, events);
     afterMove(state, events);
   },
 
@@ -1133,7 +1099,6 @@ function enterStep(state, events) {
   if (step.type === 'MOVE') {
     // 注意：不要在这里清 vs.dice —— ROLL 刚写入的结果要留给 UI 展示，
     // 直到下一次 ROLL 覆盖。清空会导致「掷骰后立刻看不到点数」。
-    vs.pendingArrive = null;
     state.phase = PHASE.MOVE;
     events.push({ type: 'MOVE_ROUND', round: step.round });
     pushLog(state, `第 ${step.round} 轮移动`);
@@ -1610,13 +1575,7 @@ function legalActions(state, seat) {
     }
     case PHASE.MOVE: {
       if (seat !== state.harborMaster) break;
-      if (vs.pendingArrive) {
-        push({ type: 'ARRIVE_ORDER', seat, order: vs.pendingArrive.slice() });
-        const rev = vs.pendingArrive.slice().reverse();
-        if (rev.length > 1) push({ type: 'ARRIVE_ORDER', seat, order: rev });
-      } else {
-        push({ type: 'ROLL', seat });
-      }
+      push({ type: 'ROLL', seat });
       break;
     }
     case PHASE.PIRATE_BOARD: {

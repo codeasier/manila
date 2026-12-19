@@ -112,8 +112,6 @@
         <image class="card__art" src="/assets/nav/icon_2.png" mode="aspectFit" />
         <view class="card__body">
           <text class="card__title">规则速查</text>
-          <text class="card__en">RULES</text>
-          <text class="card__desc">{{ruleCount}} 章要点 · 点位数值表</text>
         </view>
       </view>
 
@@ -135,8 +133,7 @@
         <image class="card__art" src="{{item.icon}}" mode="aspectFit" />
         <view class="card__body">
           <text class="card__title">{{item.key === 'ai' && practiceSave ? '继续人机局' : item.title}}</text>
-          <text class="card__en">{{item.en}}</text>
-          <text class="card__desc">{{item.key === 'ai' && practiceSave ? practiceSave.summary : item.desc}}</text>
+          <text wx:if="{{item.key === 'ai' && practiceSave}}" class="card__desc">{{practiceSave.summary}}</text>
           <view wx:if="{{item.key === 'ai' && practiceSave}}" class="save-menu" catchtap="managePractice">详情</view>
         </view>
       </view>
@@ -144,10 +141,9 @@
 
     <!-- 跑马灯公告条：通栏深色半透明 + 极细金线。
          放在 grid 之后并由 margin-top:auto 推到底部，紧贴导航栏上方 -->
-    <view class="announce" bindtap="openBulletin" aria-role="button" aria-label="查看全部港口公告">
+    <view wx:if="{{recentRoom}}" class="announce" bindtap="resumeRoom" aria-role="button" aria-label="返回好友房间">
       <image class="announce__icon" src="/assets/lobby/icon_speaker.png" mode="aspectFit" />
-      <text class="announce__text">{{announcement}}</text>
-      <text wx:if="{{recentRoom}}" style="color:#ffe399;font-size:22rpx;flex-shrink:0;padding:14rpx" catchtap="resumeRoom">继续上局 ›</text>
+      <text class="announce__text">返回好友房间 · {{recentRoom}} ›</text>
     </view>
   </view>
 </view>

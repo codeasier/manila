@@ -37,8 +37,7 @@ Page({
     tabs: [
       { key: 'flow', label: '流程' },
       { key: 'spots', label: '点位数值' },
-      { key: 'rules', label: '细则' },
-      { key: 'open', label: '存疑' }
+      { key: 'rules', label: '细则' }
     ],
     activeTab: 'flow',
     phases: R.PHASES,
@@ -49,10 +48,7 @@ Page({
     insurance: R.INSURANCE,
     priceTrack: R.PRICE_TRACK,
     sections: R.RULE_SECTIONS,
-    openQuestions: R.OPEN_QUESTIONS,
-    favorites: [],
-    // 展开状态：存疑点默认收起
-    expanded: {}
+    favorites: []
   },
 
   onLoad() {
@@ -76,13 +72,6 @@ Page({
     const key = e.currentTarget.dataset.key;
     if (key === this.data.activeTab) return;
     this.setData({ activeTab: key });
-  },
-
-  onToggleQuestion(e) {
-    const id = e.currentTarget.dataset.id;
-    const expanded = Object.assign({}, this.data.expanded);
-    expanded[id] = !expanded[id];
-    this.setData({ expanded });
   },
 
   onToggleFavorite(e) {

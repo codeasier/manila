@@ -23,7 +23,7 @@
   right: 0;
   top: 0;
   bottom: 0;
-  background-image: url('/assets/lobby/bg_header.jpg');
+  background: var(--walnut);
   background-size: 100% 100%;
   border-bottom: 2rpx solid rgba(247, 179, 52, 0.32);
   box-shadow: 0 4rpx 14rpx rgba(0, 0, 0, 0.4);
@@ -240,7 +240,7 @@
   right: 0;
   top: 0;
   bottom: 0;
-  background-image: url('/assets/lobby/bg_header.jpg');
+  background: var(--walnut);
   background-size: 100% 100%;
   border-top: 2rpx solid rgba(247, 179, 52, 0.35);
   box-shadow: 0 -6rpx 20rpx rgba(0, 0, 0, 0.45);

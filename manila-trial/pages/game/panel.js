@@ -40,7 +40,6 @@ const SHEET_PANELS = [
   'buyShare',
   'loadCargo',
   'placeShips',
-  'arriveOrder',
   'pirateBoard',
   'piratePlunder'
 ];
@@ -61,16 +60,6 @@ const PHASE_GROUP = {
 
 /** 轮次的中文序号：主标题写「第一轮 · 放置船位」 */
 const CN_NUM = ['零', '一', '二', '三', '四', '五', '六', '七', '八', '九'];
-
-function permutations(arr) {
-  if (arr.length <= 1) return [arr.slice()];
-  const out = [];
-  for (let i = 0; i < arr.length; i++) {
-    const rest = arr.slice(0, i).concat(arr.slice(i + 1));
-    permutations(rest).forEach((p) => out.push([arr[i]].concat(p)));
-  }
-  return out;
-}
 
 function isAtSea(ship) {
   return !!ship && !ship.arrived && !ship.docked;
@@ -244,7 +233,7 @@ function buildPanelRaw(state, ctx) {
       }];
       p.primary = {
         label: `出价 ${amount}`,
-        sub: `付给钱箱 · 可付 ${cap}`,
+        sub: `可付 ${cap}`,
         disabled: amount > cap,
         gold: true,
         action: 'bid'
@@ -256,7 +245,7 @@ function buildPanelRaw(state, ctx) {
     case E.PHASE.HM_BUY_SHARE: {
       if (!isMyTurn) return waiting('港务长正在决定是否买股票');
       p.panelType = 'buyShare';
-      p.phaseHint = '港务长可以买 1 张股票，也可以不买';
+      p.phaseHint = '限购 1 张';
       const pick = String(picked(state, 'share', ''));
       const opts = R.GOODS_ORDER.map((k) => {
         const price = E.sharePrice(g, k);
@@ -277,14 +266,14 @@ function buildPanelRaw(state, ctx) {
       const chosen = opts.find((o) => o.picked && !o.disabled);
       p.primary = chosen
         ? { label: `买 ${chosen.label}`, sub: `花费 ${chosen.sub.split(' ')[0]}`, disabled: false, gold: true, action: 'buyShare' }
-        : { label: '不买', sub: '港务长也可以不买', disabled: false, gold: false, action: 'skipShare' };
+        : { label: '不买', sub: '', disabled: false, gold: false, action: 'skipShare' };
       return p;
     }
 
     case E.PHASE.HM_LOAD_CARGO: {
       if (!isMyTurn) return waiting('港务长正在装货');
       p.panelType = 'loadCargo';
-      p.phaseHint = '4 种货物选 3 种上船，剩下 1 种留岸';
+      p.phaseHint = '选择 3 种货物';
       const pick = state.cargoPick || [];
       p.choiceGroups = [{
         key: 'cargo',
@@ -316,7 +305,7 @@ function buildPanelRaw(state, ctx) {
       p.panelType = 'placeShips';
       const starts = state.starts || [3, 3, 3];
       const lane = picked(state, 'lane', 0);
-      p.phaseHint = `三个起点之和必须等于 ${R.SHIP.startSum}，每艘 ${R.SHIP.startMin}–${R.SHIP.startMax}`;
+      p.phaseHint = `每艘 ${R.SHIP.startMin}–${R.SHIP.startMax} 格，合计 ${R.SHIP.startSum} 格`;
       p.choiceGroups = [
         {
           key: 'lane',
@@ -380,34 +369,12 @@ function buildPanelRaw(state, ctx) {
     }
 
     case E.PHASE.MOVE: {
-      if (vs.pendingArrive) {
-        if (!isMyTurn) return waiting('多船同时进港，等待港务长决定顺序');
-        p.panelType = 'arriveOrder';
-        p.phaseHint = '多艘船同时进港，你来决定谁先占泊位';
-        const perms = permutations(vs.pendingArrive);
-        const cur = state.choicePick.order === undefined ? perms[0].join(',') : String(state.choicePick.order);
-        p.choiceGroups = [{
-          key: 'order',
-          label: '进港顺序',
-          color: '',
-          items: perms.map((order) => ({
-            k: 'order',
-            v: order.join(','),
-            label: order.map((l) => R.GOODS[g.vs.ships[l].goods].name).join(' → '),
-            sub: '先到占 A',
-            picked: order.join(',') === cur,
-            disabled: false
-          }))
-        }];
-        p.primary = { label: '确认顺序', sub: '先到者占泊位 A', disabled: false, gold: true, action: 'arriveOrder' };
-        return p;
-      }
       if (!isMyTurn) return waiting('港务长掷骰');
       p.panelType = 'roll';
       p.phaseHint = `${roundLabel}移动`;
       p.primary = {
         label: '掷骰',
-        sub: `${roundLabel} · 驱动三艘船`,
+        sub: '',
         disabled: false,
         gold: true,
         action: 'roll'
@@ -418,7 +385,7 @@ function buildPanelRaw(state, ctx) {
     case E.PHASE.PIRATE_BOARD: {
       if (!isMyTurn) return waiting('等待海盗决定是否登船');
       p.panelType = 'pirateBoard';
-      p.phaseHint = '有船正好停在 13 格，你可以登船占一个货舱位';
+      p.phaseHint = '选择要登上的船';
       const pick = picked(state, 'board', '');
       const pickLane = pick === '' || pick === null || pick === undefined ? NaN : Number(pick);
       const opts = (vs.boardLanes || []).map((lane) => {
@@ -504,7 +471,7 @@ function buildPanelRaw(state, ctx) {
       }];
       p.primary = {
         label: pick === 'harbor' ? '送进港' : '送进船坞',
-        sub: pick === 'harbor' ? '算到港，货物涨价' : '算触礁，不涨价',
+        sub: '',
         disabled: false,
         gold: true,
         action: 'plunderDecide'
@@ -599,7 +566,6 @@ module.exports = {
   PHASE_GROUP,
   SHEET_PANELS,
   sheetOf,
-  permutations,
   picked,
   buildPanel
 };

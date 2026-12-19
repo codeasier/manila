@@ -19,7 +19,7 @@
       </view>
     </view>
 
-    <view style="display:flex;justify-content:space-around;color:#ffe9b1;background:#143f47;border-radius:16rpx;margin:16rpx 0"><text wx:for="{{filters}}" wx:key="key" style="padding:22rpx 10rpx;font-size:26rpx;color:{{mode===item.key?'#ffce65':'#e7f4f4'}}" bindtap="filterBoard" data-key="{{item.key}}">{{mode===item.key?'• ':''}}{{item.label}}</text></view>
+    <view style="display:flex;justify-content:space-around;background:var(--walnut);border-radius:16rpx;margin:16rpx 0"><text wx:for="{{filters}}" wx:key="key" style="padding:22rpx 10rpx;font-size:26rpx;color:{{mode===item.key?'#ffce65':'#eee7da'}}" bindtap="filterBoard" data-key="{{item.key}}">{{mode===item.key?'• ':''}}{{item.label}}</text></view>
     <view wx:if="{{hasBoard}}" class="board">
       <view class="board__head">
         <text class="board__th board__th--rank">名次</text>
@@ -57,7 +57,7 @@
     />
 
     <view class="notice">
-      <text class="notice__text">当前为本机排行榜，仅统计本设备的对局记录。联机排行榜需接入后端服务后开放。</text>
+      <text class="notice__text">仅统计此设备上的对局</text>
     </view>
   </scroll-view>
 </view>

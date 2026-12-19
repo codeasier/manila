@@ -47,14 +47,11 @@ const cases = [
   ['PLACE', { seat: 2, spot: { kind: 'cargo', goods: 'jinseng' }, cost: 1, lane: 0, slot: 0 }, '放置帮众', 'act'],
   ['PASS_PLACE', { seat: 2, locked: true }, '本轮不放', 'dim'],
   ['ROLL', { seat: 0, dice: [1, 2, 3], from: [0, 0, 0], to: [1, 2, 3] }, '掷骰移船', 'gold'],
-  ['ARRIVE_ORDER', { seat: 0, order: [0, 1] }, '决定进港顺序', 'gold'],
   ['PIRATE_BOARD', { seat: 1, lane: 0, slot: 0 }, '海盗登船', 'pirate'],
   ['PIRATE_SKIP', { seat: 1 }, '海盗不登船', 'dim'],
   ['PIRATE_DECIDE', { seat: 1, lane: 0, toHarbor: true }, '决定被劫船只去向', 'pirate'],
   ['PILOT_MOVE', { seat: 1, moves: [{ lane: 0, delta: 1, from: 5, to: 6 }] }, '领航员推船', 'pilot'],
   ['PILOT_SKIP', { seat: 1 }, '领航员不动', 'dim'],
-  ['MORTGAGE', { seat: 2, goods: 'silk', amount: 12 }, '抵押借款', 'act'],
-  ['REDEEM', { seat: 2, goods: 'silk' }, '赎回股票', 'act']
 ];
 
 let passed = 0;
@@ -64,7 +61,13 @@ function test(name, fn) {
   catch (e) { failed++; console.log('  ✗ ' + name + '\n      ' + e.message); }
 }
 
-console.log('\n一、每个玩家操作都先播报');
+console.log('\n一、只播报公开操作');
+for (const type of ['MORTGAGE', 'REDEEM', 'BLIND_PASSENGER']) {
+  test(`${type} 不公开播报`, () => {
+    const { announced } = run([{ type, seat: 2, goods: 'silk', amount: 12 }]);
+    assert.strictEqual(announced.length, 0);
+  });
+}
 cases.forEach(([type, extra, title, tone]) => {
   test(`${type} → 「${title}」`, () => {
     const { announced } = run([Object.assign({ type }, extra)]);
@@ -110,7 +113,6 @@ test('播报不依赖事件里的 seat / goods 形状', () => {
   };
   probe({ type: 'ROLL', dice: [1, 2, 3] });          // 缺 seat
   probe({ type: 'LOAD_CARGO', goods: 'jade' });      // goods 是单值不是数组
-  probe({ type: 'ARRIVE_ORDER', order: [9] });       // 航线号越界
   probe({ type: 'PIRATE_BOARD', lane: 9, slot: 0 }); // 航线号越界
   probe({ type: 'PILOT_MOVE', moves: [{ lane: 9, delta: 1 }] });
 });

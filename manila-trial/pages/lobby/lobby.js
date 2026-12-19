@@ -4,13 +4,11 @@
  */
 
 const store = require('../../utils/store');
-const R = require('../../engine/rules-data');
 
 const ANNOUNCEMENTS = [
-  { id: 'a1', tag: '系统', text: '人机对战已开放：大厅 → 人机对战，可选 3–5 人与三档难度。' },
-  { id: 'a2', tag: '提示', text: '港务长可以买 1 张股票、决定装货与船位。' },
-  { id: 'a3', tag: '提示', text: '摆船起点之和必须正好等于 9。' },
-  { id: 'a4', tag: '提示', text: '到港货物的黑市价会涨一档，涨到 30 即终局。' }
+  '港务长可买 1 张股票，并决定装货与船位。',
+  '三艘船的起点之和为 9。',
+  '到港货物涨一档，任一货物涨到 30 即终局。'
 ];
 
 Page({
@@ -24,17 +22,12 @@ Page({
     // 金币显示（带千分位；负数带减号）
     coinsText: '0',
     coinsNegative: false,
-    announcement: '',
-    announceIndex: 0,
-    announceTimer: null,
-    onlineCount: 12483,
     // 模式卡（快速匹配已按素材说明移除）
     cards: [
-      { key: 'room', title: '好友对战', en: 'CUSTOM ROOM', desc: '创建或加入房间', icon: '/assets/lobby/icon_room.png', primary: true },
-      { key: 'ai', title: '人机对战', en: 'VS AI, PRACTICE', desc: '3–5 人 · 三档难度', icon: '/assets/lobby/icon_ai.png' },
-      { key: 'ranked', title: '排行榜', en: 'RANKS', desc: '查看排名 · 挑战高手', icon: '/assets/lobby/icon_ranked.png' }
-    ],
-    ruleCount: R.RULE_SECTIONS.length
+      { key: 'room', title: '好友对战', icon: '/assets/lobby/icon_room.png', primary: true },
+      { key: 'ai', title: '人机对战', icon: '/assets/lobby/icon_ai.png' },
+      { key: 'ranked', title: '排行榜', icon: '/assets/lobby/icon_ranked.png' }
+    ]
   },
 
   onLoad() {
@@ -116,7 +109,6 @@ Page({
     this.setData({recentRoom:uid && wx.getStorageSync('recentRoom:'+uid) || ''});
     this.setData({ portMotion: store.getSettings().animation !== false });
     this.refreshProfile();
-    this.startAnnouncement();
   },
 
   onReady() { this.fitWater(); },
@@ -132,11 +124,6 @@ Page({
   },
   onHide() {
     this.setData({ portMotion: false });
-    this.stopAnnouncement();
-  },
-
-  onUnload() {
-    this.stopAnnouncement();
   },
 
   syncTabBar() {
@@ -163,28 +150,6 @@ Page({
     return (n < 0 ? '-' : '') + s.replace(/\B(?=(\d{3})+(?!\d))/g, ',');
   },
 
-  startAnnouncement() {
-    this.stopAnnouncement();
-    this.showAnnouncement(0);
-    // 轮播公告；页面隐藏时在 onHide 里清掉，避免后台定时器累积（见错误对照 E-09）
-    this.data.announceTimer = setInterval(() => {
-      const next = (this.data.announceIndex + 1) % ANNOUNCEMENTS.length;
-      this.showAnnouncement(next);
-    }, 5000);
-  },
-
-  showAnnouncement(i) {
-    const a = ANNOUNCEMENTS[i];
-    this.setData({ announceIndex: i, announcement: a.text });
-  },
-
-  stopAnnouncement() {
-    if (this.data.announceTimer) {
-      clearInterval(this.data.announceTimer);
-      this.data.announceTimer = null;
-    }
-  },
-
   onCardTap(e) {
     const key = e.currentTarget.dataset.key;
     if (key === 'rules') {
@@ -207,7 +172,7 @@ Page({
 
   openBulletin() {
     wx.showModal({ title: '港口公告', showCancel: false, confirmText: '返回大厅',
-      content: ANNOUNCEMENTS.map(a => `【${a.tag}】${a.text}`).join('\n\n') });
+      content: ANNOUNCEMENTS.join('\n\n') });
   },
 
   resumeRoom() {
@@ -230,7 +195,7 @@ Page({
     const coins = store.getCoins();
     wx.showModal({
       title: '金币',
-      content: `当前 ${coins} 枚。\n\n每完成一局好友对战，按「终局财富 − 起始资金 30」结算盈亏并累计；输掉的局会扣减，因此金币可能为负。\n\n人机练习不计入金币。`,
+      content: `当前 ${coins} 枚\n好友对战每局增减：终局财富 − 30。\n人机对战不计金币。`,
       showCancel: false,
       confirmText: '知道了'
     });

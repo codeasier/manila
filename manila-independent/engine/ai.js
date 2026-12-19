@@ -260,55 +260,6 @@ function decidePlace(state, seat, lv, rng) {
   return { type: 'PLACE', seat, spot: best };
 }
 
-function decideArriveOrder(state, seat, lv, rng) {
-  const pending = state.vs.pendingArrive;
-  if (!pending || pending.length <= 1) {
-    return { type: 'ARRIVE_ORDER', seat, order: pending ? pending.slice() : [] };
-  }
-
-  // 评估不同顺序下自己的收益（港务长自己也在局里）
-  const perms = permutations(pending);
-  const score = (order) => {
-    const mod = { dest: {} };
-    // 顺序决定泊位：先到的占 A
-    order.forEach((lane, i) => {
-      mod.dest[lane] = 'harbor';
-      mod.pos = mod.pos || {};
-      mod.pos[lane] = 99; // 已到港
-    });
-    return X.voyageEV(state, seat, mod);
-  };
-  // 用「我持股的船优先进港」作为主判据
-  const mine = (lane) => {
-    const ship = state.vs.ships[lane];
-    const p = state.players[seat];
-    let n = 0;
-    for (let i = 0; i < p.shares.length; i++) {
-      if (p.shares[i].goods === ship.goods && !p.shares[i].mortgaged) n++;
-    }
-    for (let i = 0; i < ship.crew.length; i++) if (ship.crew[i].seat === seat) n += 2;
-    return n;
-  };
-  const order = bestByScore(perms, (o) => {
-    let s = 0;
-    o.forEach((lane, i) => {
-      s += mine(lane) * (3 - i) * 4;
-    });
-    return s + (lv.noise > 0 ? 0 : 0) + score(o) * 0.01;
-  }, rng, lv.noise * 0.5);
-  return { type: 'ARRIVE_ORDER', seat, order };
-}
-
-function permutations(arr) {
-  if (arr.length <= 1) return [arr.slice()];
-  const out = [];
-  for (let i = 0; i < arr.length; i++) {
-    const rest = arr.slice(0, i).concat(arr.slice(i + 1));
-    permutations(rest).forEach((p) => out.push([arr[i]].concat(p)));
-  }
-  return out;
-}
-
 function decidePirateBoard(state, seat, lv, rng) {
   const lanes = state.vs.boardLanes || [];
   // 候选要同时覆盖两种合法登船：船有空位直接登、船满且允许挤人时带 victimSlot。
@@ -449,7 +400,6 @@ function decide(state, seat, level, rng) {
     case E.PHASE.PLACE:
       return decidePlace(state, seat, lv, r);
     case E.PHASE.MOVE:
-      if (state.vs.pendingArrive) return decideArriveOrder(state, seat, lv, r);
       return { type: 'ROLL', seat };
     case E.PHASE.PIRATE_BOARD:
       return decidePirateBoard(state, seat, lv, r);

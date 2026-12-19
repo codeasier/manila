@@ -648,14 +648,18 @@ test('新交互：装货是多选，选满 3 种才能提交', () => {
   assert.strictEqual(p.data.primary.disabled, false, '选满 3 种应可提交');
 });
 
-test('动画：关闭时直接推进，不锁定输入', () => {
+test('动画：关闭时立即更新出价，播报完成后解锁', () => {
   const p = bootGame({ n: '4', level: 'normal', seed: '7', anim: '0' });
   assert.strictEqual(p.animOn, false);
+  const steps = [];
+  p.later = fn => steps.push(fn);
   const before = p.game.vs.auction.currentBid;
   p.onChoice({ currentTarget: { dataset: { k: 'bid', v: '1' } } });
   p.onPrimary();
   assert.strictEqual(p.game.vs.auction.currentBid, before + 1);
-  assert.strictEqual(p.busy, false, '关动画时不应锁定');
+  assert.strictEqual(p.busy, true, '播报期间防止重复提交');
+  steps.forEach(fn => fn());
+  assert.strictEqual(p.busy, false, '播报结束应解锁');
 });
 
 test('动画：开启时提交后进入 busy，事件播完再解锁', async () => {
@@ -1024,6 +1028,8 @@ test('非法点击给出提示而不是静默无反应', () => {
   // 先占掉港口 A（关动画时立即生效）
   p.onSpotTap({ currentTarget: { dataset: { kind: 'harbor', key: 'A' } } });
   p.confirmPlacement();
+  p.skipAnimation();
+  assert.strictEqual(p.busy, false);
   assert.strictEqual(p.game.vs.harborSlots.A, 0);
 
   // 回到轮到我放置的局面（上一个动作已推进到别的阶段）

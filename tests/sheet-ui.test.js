@@ -26,13 +26,13 @@ function ok(name, fn) {
 
 console.log('操作弹窗：面板口径');
 
-ok('需要弹窗的面板：出价 / 买股 / 装货 / 摆船 / 进港顺序 / 海盗登船 / 劫掠去向', () => {
-  ['auction', 'buyShare', 'loadCargo', 'placeShips', 'arriveOrder', 'pirateBoard', 'piratePlunder']
+ok('需要弹窗的面板：出价 / 买股 / 装货 / 摆船 / 海盗登船 / 劫掠去向', () => {
+  ['auction', 'buyShare', 'loadCargo', 'placeShips', 'pirateBoard', 'piratePlunder']
     .forEach((t) => assert.equal(P.sheetOf(t), true, t + ' 应走弹窗'));
 });
 
 ok('不弹窗的面板：放置 / 掷骰 / 领航 / 等待 / 结算 / 终局', () => {
-  ['place', 'roll', 'pilot', 'wait', 'settle', 'over', '']
+  ['place', 'roll', 'arriveOrder', 'pilot', 'wait', 'settle', 'over', '']
     .forEach((t) => assert.equal(P.sheetOf(t), false, t + ' 不应走弹窗'));
 });
 

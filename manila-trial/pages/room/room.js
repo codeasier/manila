@@ -20,9 +20,7 @@ const RC = require('../../utils/room-config');
 const POLL_MS = 2000;
 
 const COUNT_INFO = [
-  { n: 3, desc: '每人 4 个帮众，先连放 2 轮再移船' },
-  { n: 4, desc: '标准规则：3 轮放置 + 3 轮移动' },
-  { n: 5, desc: '人更多，位置抢得更凶' }
+  { n: 3 }, { n: 4 }, { n: 5 }
 ];
 
 Page({
@@ -125,7 +123,7 @@ Page({
     } else {
       this.setData({
         stage: 'login',
-        loginError: (error && error.message) || '微信登录失败，请重试'
+        loginError: '微信登录失败，请重试'
       });
       return;
     }
