@@ -253,19 +253,26 @@ Page({
       this.setData({saving:false});
       wx.showToast({title:'保存失败，请重试',icon:'none'});
     };
-    const finish = avatar => {
+    const finish = (avatar, avatarData) => {
       try {
         store.saveProfile({ nickname, avatar });
+        if (avatarData !== undefined) store.saveProfile({ avatarData });
         const profile = store.getProfile();
         if (profile.nickname !== nickname || profile.avatar !== avatar) return fail();
         this.setData({profile, saving:false, editing:false, draftAvatar:''});
-      } catch (err) { fail(); }
+      } catch (err) { return fail(); }
+      // 昵称/头像改了要推上云：房间席位与对局头像按 uid 查 manila_profiles，
+      // 不推的话好友那边只能拿到旧昵称、或压根没有头像（失败静默，不挡本机保存）
+      try { require('../../utils/profile').pushProfile(store.getProfile()); } catch (err) { /* 静默 */ }
     };
     if (!this.data.draftAvatar) return finish(this.data.profile.avatar);
     this.setData({saving:true});
-    try {
-      wx.getFileSystemManager().saveFile({tempFilePath:this.data.draftAvatar, success:r=>finish(r.savedFilePath), fail});
-    } catch (err) { fail(); }
+    // 选出的微信头像是临时路径：转存本机 + 压成可上云的缩略图（avatarData），
+    // 与设置页同一条链路，确保其他玩家能看到
+    const P = require('../../utils/profile');
+    P.prepareAvatar(this.data.draftAvatar, '').then((res) => {
+      finish(res.avatarUrl || this.data.draftAvatar, res.avatarData || '');
+    }).catch(fail);
   },
 
   onShareAppMessage() {

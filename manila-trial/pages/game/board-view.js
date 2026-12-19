@@ -163,12 +163,17 @@ function spotMeta(ctx, spot) {
 
 function buildSeats(ctx) {
   const me = ctx.me === undefined ? 0 : ctx.me;
+  const avatars = ctx.avatars || {};
   return ctx.view.players.map((p) => {
     const tone = SEAT_TONE[p.seat] || SEAT_TONE[0];
     return {
       seat: p.seat,
       name: p.name,
       meepleSrc: meepleSrc(p.seat),
+      // 座位头像：有就盖在阵营灯上（联机是从资料表拉的真人头像，人机局只有自己那席）
+      avatar: avatars[p.seat] || '',
+      // 同一张头像加载失败后不再重试，避免每个 render 都重新发请求
+      avatarBroken: !!(ctx.avatarBroken && ctx.avatarBroken[p.seat]),
       color: SEAT_COLORS[p.seat],
       bright: tone.bright,
       mid: tone.mid,
@@ -375,6 +380,9 @@ function buildPilot(ctx) {
       desc: def.desc,
       seat,
       color: seat === null ? '' : SEAT_COLORS[seat],
+      // 席位米宝：WXML 的 sidecard__meeple 读 item.meepleSrc，
+      // 漏掉这个字段时领航员牌面上什么都不显示（玩家以为没放成功）。
+      meepleSrc: seat === null ? '' : meepleSrc(seat),
       isMe: seat === me,
       legal: meta.legal,
       ev: meta.ev,

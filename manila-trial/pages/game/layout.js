@@ -117,6 +117,14 @@ const SHIP = {
 };
 
 /**
+ * 船尾 EV 角标（.ev--ship）伸出船尾的高度（rpx）。
+ * 船尾正下方居中挂出：font-size 20rpx × line-height 1.2 = 24rpx
+ * + padding 上下 2rpx×2 + border 1rpx×2 + margin-top 2rpx ≈ 32rpx（取 32 留一点余量）。
+ * mapFit 需要把它算进下界，否则 0 格船的 EV 会被牌桌底裁掉。
+ */
+const EV_TAIL_RPX = 32;
+
+/**
  * 空船素材里 4 个凹槽的圆心（占船宽/船高的百分比）。
  * 逐像素聚类测得：两上（y 49.1%）、一中（64.4%）、一下（81.8%）。
  */
@@ -352,7 +360,10 @@ function mapFit(boardW, boardH) {
   const fullH = boardW * IMG_RATIO;
   // 船高按 rpx 给，换算成 px 后占图高的百分比
   const shipHpx = (SHIP.height * boardW) / 750;
-  const tailPct = shipBowY(0) + (shipHpx / fullH) * 100;
+  // 船尾下方还挂着 EV 角标（.ev--ship，见 game.wxss）：0 格时它比船尾再往下伸，
+  // 不计入下界就会被牌桌底裁掉。高度按 CSS 实测（20rpx 字号 ×1.2 + 上下 2rpx padding + 2rpx 边框）≈ 28rpx。
+  const evPx = (EV_TAIL_RPX * boardW) / 750;
+  const tailPct = shipBowY(0) + ((shipHpx + evPx) / fullH) * 100;
   const spanPct = tailPct - VIEW.top;
 
   const scale = Math.min(1, (boardH - VIEW.pad) / ((fullH * spanPct) / 100));
@@ -382,6 +393,7 @@ module.exports = {
   SIDE,
   PIRATE,
   SHIP,
+  EV_TAIL_RPX,
   HOLD_SLOTS,
   DICE_STAGE,
   ANCHOR,

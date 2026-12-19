@@ -100,6 +100,20 @@ function isSignedIn(session) {
   return !!uid && !session.user.isAnonymous && String(uid).indexOf('anon') !== 0;
 }
 
+/**
+ * 当前登录用户的 id；未登录 / 匿名会话返回空串。
+ * 页面上的其它模块（如联机座位头像）也要判断「资料归谁」，统一走这里，不各自猜会话结构。
+ */
+async function myUid() {
+  try {
+    const session = await getSession();
+    if (!cloud || !isSignedIn(session)) return '';
+    return session.user.id;
+  } catch (e) {
+    return '';
+  }
+}
+
 /** 上传自己的资料。失败静默返回 ok:false，不阻断本机使用。 */
 async function pushProfile(profile) {
   try {
@@ -154,8 +168,13 @@ function writeCache(map) {
 /**
  * 按 uid 批量取资料。房间席位只放 uid：等待区每 2 秒轮询一次，
  * 把几 KB 的头像塞进房间行会让同步流量翻十几倍，所以单独查、单独缓存。
+ *
+ * @param {string[]} uids
+ * @param {object} [opts] { fresh: true } 忽略缓存重新拉（对局页用：缓存不淘汰的话，
+ *   玩家换了头像后别人 6 小时内看到的还是旧图）
  */
-async function fetchProfiles(uids) {
+async function fetchProfiles(uids, opts) {
+  const fresh = !!(opts && opts.fresh);
   const unique = [];
   (uids || []).forEach((u) => { if (u && unique.indexOf(u) < 0) unique.push(u); });
   if (!unique.length) return { map: {} };
@@ -166,7 +185,7 @@ async function fetchProfiles(uids) {
   const missing = [];
   unique.forEach((uid) => {
     const hit = cache[uid];
-    if (hit && now - (hit.at || 0) < CACHE_TTL) map[uid] = hit;
+    if (!fresh && hit && now - (hit.at || 0) < CACHE_TTL) map[uid] = hit;
     else missing.push(uid);
   });
   if (!missing.length) return { map };
@@ -179,6 +198,15 @@ async function fetchProfiles(uids) {
       .select('uid,nickname,avatar_key,avatar_data')
       .in('uid', missing);
     if (error || !Array.isArray(data)) return { map };
+    // 没查到资料的人也要缓存一个空条目：不然每轮轮询都回来查一次，
+    // 永远「缺资料」的玩家会让每次查询都带上他
+    missing.forEach((uid) => {
+      if (!data.some((row) => row.uid === uid)) {
+        const empty = { nickname: '', avatarData: '', avatarKey: 'a0', at: now };
+        map[uid] = empty;
+        cache[uid] = empty;
+      }
+    });
     data.forEach((row) => {
       const entry = {
         nickname: displayName(row.nickname, '玩家'),
@@ -195,7 +223,7 @@ async function fetchProfiles(uids) {
 }
 
 module.exports = {
-  TABLE, SENSITIVE_CHARS, maskName, displayName,
+  TABLE, SENSITIVE_CHARS, CACHE_KEY, CACHE_TTL, maskName, displayName,
   persistAvatar, encodeAvatar, prepareAvatar,
-  pushProfile, pullProfile, fetchProfiles
+  pushProfile, pullProfile, fetchProfiles, myUid
 };

@@ -25,6 +25,30 @@ const PHASE_NAMES = {
   GAME_OVER: '游戏结束'
 };
 
+/**
+ * 面板类型 → 是否需要「悬浮操作弹窗」。
+ *
+ * 判定标准就是一条：这一步的决策**不需要看牌桌全局**，只依赖手里的局部信息
+ * （价格、手牌、舱位价、顺序枚举、去向二选一）。这类选择用居中弹窗呈现：
+ * 选项能做大做易点，牌桌也不用为选项组让位。
+ *
+ * 反过来，放置手下 / 领航员移动 / 掷骰都**要看牌桌**（船在哪、哪个位置空着），
+ * 它们留在牌桌与底部行动条上，不弹窗遮挡。
+ */
+const SHEET_PANELS = [
+  'auction',
+  'buyShare',
+  'loadCargo',
+  'placeShips',
+  'arriveOrder',
+  'pirateBoard',
+  'piratePlunder'
+];
+
+function sheetOf(panelType) {
+  return SHEET_PANELS.indexOf(panelType) >= 0;
+}
+
 /** 顶部两个页签对应的阶段分组 */
 const PHASE_GROUP = {
   AUCTION: 'bid',
@@ -127,6 +151,13 @@ function picked(state, group, fallback) {
  * @param {object} ctx { game, turnSeat, isMyTurn }
  */
 function buildPanel(state, ctx) {
+  const p = buildPanelRaw(state, ctx);
+  // 这一步是否需要悬浮弹窗：由面板类型决定，单独的字段方便模板判断
+  p.sheet = sheetOf(p.panelType);
+  return p;
+}
+
+function buildPanelRaw(state, ctx) {
   const g = ctx.game;
   const vs = g.vs;
   const isMyTurn = ctx.isMyTurn;
@@ -136,6 +167,8 @@ function buildPanel(state, ctx) {
   const p = {
     panelType: 'wait',
     phaseHint: '',
+    // 弹窗页头常驻摘要：我的持股/财富（买股票、摆船、登船等局部决策时不必关弹窗去翻资产）
+    holdSummary: '',
     choiceGroups: [],
     primary: { label: '', sub: '', disabled: true, gold: false, action: '' },
     secondary: null,
@@ -145,6 +178,21 @@ function buildPanel(state, ctx) {
     // 海盗挤人才有值；每个阶段都要显式重置，否则上一阶段的值会被 Object.assign 留下
     boardEject: null
   };
+
+  /**
+   * 我个人手里每种货物的持股张数（含已抵押）与张数合计。
+   * 买股票时用来在选项上标「已持 N 张」，让玩家不必关掉弹窗去资产面板核对。
+   * viewOf 只暴露本人股票明细，别人视角这里是空的，不会泄漏暗牌。
+   */
+  const myShareCount = (goods) => {
+    const mine = g.players[me];
+    const list = (mine && mine.shares) || [];
+    if (!goods) return list.length;
+    let n = 0;
+    for (let i = 0; i < list.length; i++) if (list[i].goods === goods) n += 1;
+    return n;
+  };
+  p.holdSummary = `持股 ${myShareCount()} 张 · 现金 ${(g.players[me] && g.players[me].cash) || 0}₱`;
 
   const turnName = ctx.turnSeat >= 0 ? g.players[ctx.turnSeat].name : '—';
 
@@ -209,14 +257,16 @@ function buildPanel(state, ctx) {
       if (!isMyTurn) return waiting('港务长正在决定是否买股票');
       p.panelType = 'buyShare';
       p.phaseHint = '港务长可以买 1 张股票，也可以不买';
-      const pick = picked(state, 'share', '');
+      const pick = String(picked(state, 'share', ''));
       const opts = R.GOODS_ORDER.map((k) => {
         const price = E.sharePrice(g, k);
+        const held = myShareCount(k);
         return {
           k: 'share',
           v: k,
           label: R.GOODS[k].name,
-          sub: `${price} · 剩${g.market[k]}`,
+          // 价格 · 市场剩余 · 我已持有（后者让玩家选股时不用关弹窗查资产）
+          sub: `${price} · 市场剩${g.market[k]} · 我有${held}张`,
           picked: k === pick,
           disabled: g.market[k] <= 0 || E.payable(g, me) < price,
           // chip 的强调线画在深色底上，肉豆蔻的黑色会看不见，所以用 ink
@@ -275,11 +325,15 @@ function buildPanel(state, ctx) {
           items: [0, 1, 2].map((l) => {
             const ship = vs.ships[l];
             const name = ship ? R.GOODS[ship.goods].name : '—';
+            // 玩家对战不显示到港概率，但站点数量是公开盘面信息，显示能帮玩家决定摆船起点
+            const crew = ship ? ship.crew.length : 0;
+            const cap = ship ? R.GOODS[ship.goods].slots.length : 0;
             return {
               k: 'lane',
               v: String(l),
               label: name,
-              sub: `起点 ${starts[l]}`,
+              // sub 放「起点 + 舱位占用」，摆船时不必关弹窗去看牌桌
+              sub: `起点 ${starts[l]} · 舱 ${crew}/${cap}`,
               picked: l === lane,
               disabled: false,
               color: ship ? R.GOODS[ship.goods].ink : ''
@@ -366,6 +420,7 @@ function buildPanel(state, ctx) {
       p.panelType = 'pirateBoard';
       p.phaseHint = '有船正好停在 13 格，你可以登船占一个货舱位';
       const pick = picked(state, 'board', '');
+      const pickLane = pick === '' || pick === null || pick === undefined ? NaN : Number(pick);
       const opts = (vs.boardLanes || []).map((lane) => {
         const ship = vs.ships[lane];
         const slots = R.GOODS[ship.goods].slots;
@@ -384,7 +439,9 @@ function buildPanel(state, ctx) {
           v: String(lane),
           label: R.GOODS[ship.goods].name + '船',
           sub: !full ? `舱位费 ${slots[free]}` : (canEject ? '已满 · 可挤掉一人' : '已满'),
-          picked: String(lane) === pick,
+          // ⚠️ picked() 已把 '0' 归一成数字 0，这里必须与数字比；原写法 String(lane) === pick 在 0 号航线上永远为假，
+          // 选 0 号船后主按钮停在「不登船」、boardEject 为 null，点登船只会提交 PIRATE_SKIP（第二轮海盗踢人没反应）。
+          picked: lane === pickLane,
           disabled: !ok,
           color: R.GOODS[ship.goods].ink,
           // 挤人时才有的二级选项：踢掉哪一位
@@ -540,6 +597,8 @@ function buildPanel(state, ctx) {
 module.exports = {
   PHASE_NAMES,
   PHASE_GROUP,
+  SHEET_PANELS,
+  sheetOf,
   permutations,
   picked,
   buildPanel

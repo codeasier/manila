@@ -311,9 +311,17 @@ function permutations(arr) {
 
 function decidePirateBoard(state, seat, lv, rng) {
   const lanes = state.vs.boardLanes || [];
-  const candidates = lanes.filter((lane) =>
-    E.validate(state, { type: 'PIRATE_BOARD', seat, lane }).ok
-  );
+  // 候选要同时覆盖两种合法登船：船有空位直接登、船满且允许挤人时带 victimSlot。
+  // 只过滤「无参数登船」会把船满的航线整条排除，AI 在第二轮（船常被放满）就只会跳过。
+  const candidates = [];
+  const actionOf = {};
+  lanes.forEach((lane) => {
+    const act = boardAction(state, seat, lane);
+    if (act.type === 'PIRATE_BOARD' && E.validate(state, act).ok) {
+      candidates.push(lane);
+      actionOf[lane] = act;
+    }
+  });
   if (!candidates.length) return { type: 'PIRATE_SKIP', seat };
 
   // 登船收益：该船之后越线进港的概率 × 利润 / 登船后人数
@@ -333,10 +341,10 @@ function decidePirateBoard(state, seat, lv, rng) {
   });
 
   if (best === null || bestGain < 1.5) {
-    if (lv.key === 'easy' && rng() < 0.3) return boardAction(state, seat, candidates[0]);
+    if (lv.key === 'easy' && rng() < 0.3) return actionOf[candidates[0]];
     return { type: 'PIRATE_SKIP', seat };
   }
-  return boardAction(state, seat, best);
+  return actionOf[best];
 }
 
 /**

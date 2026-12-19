@@ -5,14 +5,13 @@
  * 之前布局反复出问题（结算弹层被撑出屏幕、船体被压扁），都是因为改完看不到真实渲染。
  *
  * 用法：
- *   node tools/preview-board.js /tmp/p.html   # 先生成预览
- *   node tools/check-board-viewports.js /tmp/p.html
+ *   node tools/check-board-viewports.js   # 按视口分别生成预览
  */
 
 const fs = require('fs');
 const path = require('path');
 
-const SRC = process.argv[2] || path.join(__dirname, '..', 'preview-board.html');
+const SRC = process.argv[2];
 const OUT = '/tmp/board-vp-check.html';
 
 const VIEWPORTS = [
@@ -22,7 +21,7 @@ const VIEWPORTS = [
   { name: '768x1024 (平板)', w: 768, h: 1024 }
 ];
 
-const html = fs.readFileSync(SRC, 'utf8');
+const { execFileSync } = require('child_process');
 
 // 预览页把 .phone 固定成 375px 宽、812px 高。这里按视口改写它，
 // 否则量到的永远是同一套尺寸，测不出小屏溢出。
@@ -40,7 +39,7 @@ window.addEventListener('load', function () {
   out.push('game ' + game.offsetWidth + 'x' + game.offsetHeight + ' scrollW=' + game.scrollWidth);
 
   // 关键区域高度
-  ['.topbar', '.board', '.action', '.sysmsg', '.mine'].forEach(function (sel) {
+  ['.topbar', '.board', '.action', '.sysmsg', '.minebar'].forEach(function (sel) {
     var el = document.querySelector(sel);
     if (el) out.push('  ' + sel + ' h=' + el.offsetHeight);
   });
@@ -53,15 +52,12 @@ window.addEventListener('load', function () {
   });
   out.push('横向溢出: ' + wide.length + (wide.length ? ' → ' + wide.slice(0, 6).join(' | ') : ' ✓'));
 
-  // 竖向溢出：矮屏允许整页滚动（.game 可 overflow-y:auto），
-  // 只有在页面不可滚动时才把溢出算作问题
-  var scrollable = getComputedStyle(game).overflowY === 'auto' || game.scrollHeight > H + 1;
   var tall = [];
   document.querySelectorAll('.game > *').forEach(function (el) {
     var r = el.getBoundingClientRect();
     if (r.bottom > H + 0.5) tall.push(el.className + '@' + r.bottom.toFixed(0));
   });
-  out.push('竖向: ' + (scrollable ? '可滚动 ✓' : (tall.length ? '溢出 ✗ → ' + tall.join(' | ') : '完整 ✓')));
+  out.push('竖向: ' + (tall.length ? '溢出 ✗ → ' + tall.join(' | ') : '完整 ✓'));
 
   // 牌桌不能被压到没有内容
   var board = document.querySelector('.board');
@@ -78,10 +74,13 @@ window.addEventListener('load', function () {
 let failed = 0;
 
 VIEWPORTS.forEach((vp) => {
+  if (!SRC) execFileSync(process.execPath, [path.join(__dirname, 'preview-board.js'), OUT], {
+    env: { ...process.env, W: String(vp.w), H: String(vp.h) }
+  });
+  const html = fs.readFileSync(SRC || OUT, 'utf8');
   const injected = measure.replace(/__W__/g, vp.w).replace(/__H__/g, vp.h);
   fs.writeFileSync(OUT, html.replace('</body>', injected + '</body>'), 'utf8');
   // eslint-disable-next-line no-child-process
-  const { execFileSync } = require('child_process');
   let dom = '';
   try {
     dom = execFileSync('/Applications/Google Chrome.app/Contents/MacOS/Google Chrome', [

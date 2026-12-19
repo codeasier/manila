@@ -31,7 +31,11 @@ const TL = require('./timeline');
 const TRACK_MAX = R.SHIP.trackMax;
 
 Page({
+  ...require('./board-touch'),
   data: {
+    cameraStyle: '',
+    placement: null,
+    ruleHint: '',
     statusBarHeight: 0,
     safeBottom: 0,
     // 顶部 HUD 的上内边距：状态栏与微信胶囊二者取大，保证右侧货物栏永不被胶囊遮挡
@@ -109,6 +113,13 @@ Page({
     log: [],
     showEV: true,
     showLoan: false,
+    // 操作弹窗（局部信息决策：出价 / 买股 / 装货 / 摆船 / 进港顺序 / 海盗登船 / 劫掠去向）
+    opsOpen: false,
+    sheetType: '',
+    // 资产弹窗（帮众 / 股票 / 骰子 从底部搬进弹层，把高度还给牌桌）
+    showAssets: false,
+    // 更多菜单（收益估算 / 借款 / 退出）
+    showMore: false,
     settle: null,
     ranking: null,
     settleHidden: false,
@@ -125,6 +136,9 @@ Page({
 
     // 我的座位号。人机对战恒为 0；联机时由房间分配
     me: 0,
+    // 各座位头像（seat → 图片地址），联机时从云端资料表拉。
+    // 我用本机头像，其他真人用对方上云的缩略图（data URI）；AI 席位没有。
+    avatars: {},
     // 联机对局（好友房间）。为 true 时：
     //   · 不显示到港/被劫概率与各点位的预估收益（那是给新手的人机辅助）
     //   · 不跑本地 AI，动作由房间的动作日志驱动
@@ -216,7 +230,9 @@ Page({
       statusBarHeight: sys.statusBarHeight || 0,
       safeBottom: sys.safeBottom || 0,
       hudTop,
-      captainAvatar: profile.avatar || profile.avatarData || '',
+      // 自己的座位头像走统一的 avatars 表（与联机其他玩家的头像同一条渲染路径）：
+      // 原先只听 captainAvatar 一个字段，联机时其他玩家完全没有头像可显示
+      avatars: profile.avatar || profile.avatarData ? { 0: profile.avatar || profile.avatarData } : {},
       levelName: AI.LEVELS[level].name,
       playerCount,
       rewardMotion: this.animOn,
@@ -306,10 +322,13 @@ Page({
       clockLeft: roomCfg.seconds,
       // 联机的「托管」是房间设置，不是本地超时策略：本地只负责跟着服务端走
       clockMode: 0,
-      turnLimitText: RC.label(roomCfg.seconds)
+      turnLimitText: RC.label(roomCfg.seconds),
+      // 先用本机头像垫上（自己那席立刻可见），其他人的等云端口袋拉回来再补
+      avatars: this.localAvatarMap()
     });
     this.resetDisp();
     this.render();
+    this.loadAvatars();
 
     this.replayed = 0;
     this.net = O.createOnline({
@@ -330,6 +349,53 @@ Page({
     try { wx.setStorageSync('recentRoom:'+wx.getStorageSync('roomWeChatUid'),st.code); } catch (_) {}
     this.applyRemote(st.actions, true);
     if (!this.dead && !this.backgrounded && this.game.phase !== E.PHASE.GAME_OVER) this.net.start();
+  },
+
+  /** 本机玩家自己的头像地址（本机文件路径优先，没有则用上云的缩略图） */
+  localAvatarMap() {
+    const p = store.getProfile();
+    const url = p.avatar || p.avatarData || '';
+    return url ? { [this.me]: url } : {};
+  },
+
+  /**
+   * 联机对局：给真人座位拉头像。
+   *
+   * 房间行里只有昵称与座位，头像在 manila_profiles 表按 uid 存；
+   * 全局 CLEAN 轮询只带 uid，不能把几 KB 的 base64 塞进 2 秒一次的心跳。
+   * 这里单独查一次（fresh：缓存不淘汰的话，对方换了头像别人要等 6 小时才看得到），
+   * 失败静默 —— 头像缺失只是少个装饰，不能影响对局。
+   */
+  async loadAvatars() {
+    const { cloud } = require('../../utils/cloud');
+    try {
+      const { data: members, error } = await cloud.database
+        .from('room_members')
+        .select('uid, seat')
+        .eq('room_id', this.roomId)
+        .order('id', { ascending: true });
+      if (this.dead || error || !Array.isArray(members) || !members.length) return;
+      const myUid = await Prof.myUid();
+      const uids = [];
+      const seatOf = {};
+      members.forEach((m) => {
+        if (m.seat === null || m.seat === undefined || !m.uid) return; // AI 补位没有 uid
+        seatOf[m.uid] = Number(m.seat);
+        if (m.uid !== myUid) uids.push(m.uid);
+      });
+      const map = this.localAvatarMap();
+      if (uids.length) {
+        const res = await Prof.fetchProfiles(uids, { fresh: true });
+        uids.forEach((uid) => {
+          const hit = res.map && res.map[uid];
+          const url = hit && hit.avatarData;
+          if (url && seatOf[uid] !== undefined) map[seatOf[uid]] = url;
+        });
+      }
+      if (this.dead) return;
+      const changed = Object.keys(map).some((k) => this.data.avatars[k] !== map[k]);
+      if (changed) this.setData({ avatars: map });
+    } catch (e) { /* 静默：头像缺失不影响对局 */ }
   },
 
   onToggleAuto() {
@@ -584,6 +650,7 @@ Page({
     }
   },
   onUnload() {
+    clearTimeout(this.hintTimer);
     this.stopClock();
     if (this.audio) this.audio.destroy();
     this.dead = true;
@@ -598,10 +665,10 @@ Page({
    * 牌桌是 flex:1，高度由布局决定，JS 拿不到实际值，所以按各栏的 rpx
    * 高度推算（与 WXSS 保持一致），用于算地图的缩放系数。
    *
-   * ⚠️ 底部 304rpx **已经包含安全区**：.mine 是固定 190rpx 高、
+   * ⚠️ 底部这段**已经包含安全区**：.minebar 是固定 84rpx 高、
    * safe-bottom 是它的下内边距，不再额外加 safeB。
-   * （原先写成 `304 * rpx + safeB`，在 375×812 上比实际少算 34px，
-   * 这就是档案里记的「估算与实际差 34px」的来源。）
+   * （原先是资产区 190rpx，改成 84rpx 摘要条后牌桌多出约 55px，
+   * 必须在同一处改，否则地图缩放系数按旧高度算、船会沉到牌桌外。）
    *
    * @param {object} sys 系统信息
    * @param {number} hudTop 顶部 HUD 的上内边距（px）
@@ -611,13 +678,18 @@ Page({
     const width = sys.windowWidth || 375;
     const height = sys.windowHeight || 812;
     const rpx = width / 750;
+    const safeB = sys.safeBottom || 0;
     // 顶栏：hudTop + 内容区 154rpx（阶段卡/行情条约 90rpx + 玩家条约 64rpx）
-    // 底部：操作栏 78rpx + 播报条 36rpx + 资产区 190rpx = 304rpx
+    // 底部：操作栏 78rpx + 播报条 36rpx + 资产摘要条 84rpx + 安全区
+    //   ⚠️ 资产摘要条改成「84rpx + 安全区」显式高度后，安全区必须在这里加回来：
+    //   原资产区 190rpx 是 height 含 padding 的口径（190 已含安全区），
+    //   现在 WXSS 写的是 calc(84rpx + var(--safe-bottom))，模型不加就对不上，
+    //   地图会按「少 30px」的牌桌去缩放，0 格船尾被裁。
     // ⚠️ hudTop 必须由调用方传入，不能读 this.data.hudTop ——
     // 调用发生在同一个 setData 里，此时 data 还没更新，读到的是 0。
     const topH = (hudTop || 0) + 154 * rpx;
     const actionH = (L.ACTION.baseRpx + L.ACTION.perGroupRpx * (groups || 0)) * rpx;
-    const bottomH = actionH + 36 * rpx + 190 * rpx;
+    const bottomH = actionH + 36 * rpx + 84 * rpx + safeB;
     // 矮屏（≤760px）媒体查询给牌桌保底 400px，整页改为可纵向滚动
     const minH = height <= 760 ? 400 : 200;
     return Math.max(minH, height - topH - bottomH);
@@ -626,8 +698,8 @@ Page({
   /**
    * 算地图缩放系数所需的 boardStyle 字符串。
    *
-   * 牌桌高度会随选项组出现/消失而变（实测 497 / 467 / 438px），
-   * 缩放系数必须跟着重算，否则 0 格船尾会被牌桌底裁掉。
+   * 牌桌高度只取决于窗口与上下栏高度；选项组已迁进操作弹窗，
+   * groups 恒为 0，但保留参数以便以后加回底栏选项时仍能自动重算。
    *
    * @param {number} groups 当前选项组数量
    */
@@ -784,6 +856,9 @@ Page({
       // 玩家对战不显示预估收益与到港概率
       hideEV: !!this.data.online,
       hideOdds: !!this.data.online,
+      // 各座位头像：人机局只有自己那席（上面 avatars 的 0 号），联机时是 seat → 头像地址
+      avatars: this.data.avatars || {},
+      avatarBroken: this.avatarBroken || {},
       settleHidden: this.playingEvents || this.data.settleHidden,
       rankingHidden: this.playingEvents || this.data.rankingHidden
     };
@@ -810,6 +885,10 @@ Page({
     } : null;
     Object.assign(patch, V.buildMine(ctx));
     Object.assign(patch, P.buildPanel(this.data, ctx));
+    if (!placing || this.busy || (this.data.placement && this.data.placement.step !== this.placementStep())) {
+      patch.placement = null;
+    }
+    if (this.busy && this.data.cameraStyle) this.resetCamera();
     patch.pilotTargets = [];
     if (!this.busy && isMyTurn && g.phase === E.PHASE.PILOT) {
       const lane = ctx.activeLane;
@@ -829,11 +908,33 @@ Page({
     }
 
     // 选项组数量变了 → 牌桌高度变了 → 地图缩放系数要重算，否则 0 格船尾会被裁
+    // （选项组已迁进操作弹窗，底栏高度恒定为 0 组，这里保留以便后续扩展）
     const groups = (patch.choiceGroups || []).length;
     if (groups !== this.lastGroups) {
       this.lastGroups = groups;
       patch.boardStyle = this.boardStyleFor(groups);
     }
+
+    // —— 悬浮操作弹窗：只有「轮到我 + 本阶段是局部决策 + 没在播动画」才呈现 ——
+    // 关掉后（玩家手动收起）不自动重弹，直到换阶段 / 换回合 / 点底栏重新打开；
+    // 别人回合、结算、终局一律不弹，避免挡住大屏播报与过场。
+    const sheetNow = !!patch.sheet && isMyTurn && !this.busy &&
+      g.phase !== E.PHASE.PRICE_UP && g.phase !== E.PHASE.GAME_OVER;
+    patch.sheetType = patch.sheet ? (patch.panelType || '') : '';
+    if (sheetNow) {
+      const key = `${g.voyage}:${g.phase}:${me}:${g.vs.stepIndex}:${g.vs.auction ? g.vs.auction.currentBid : 0}:${g.vs.auction ? g.vs.auction.highBidder : -1}`;
+      if (this.sheetKey !== key) {
+        this.sheetKey = key;
+        this.sheetDismissed = false;
+      }
+      patch.opsOpen = !this.sheetDismissed;
+    } else {
+      this.sheetKey = null;
+      this.sheetDismissed = false;
+      patch.opsOpen = false;
+    }
+    // 动画播放中 / 结算层弹出时，操作弹窗要让位（不然两层弹窗叠在一起）
+    if (this.playingEvents || patch.settle || patch.ranking) patch.opsOpen = false;
 
     if (patch.boardStyle) this.setData(patch, () => this.fitBoard());
     else this.setData(patch);
@@ -845,6 +946,7 @@ Page({
 
   onReady() { this.fitBoard(); },
   onResize() {
+    this.resetCamera();
     const sys = wx.getWindowInfo ? wx.getWindowInfo() : getApp().getSystem();
     const safeBottom = sys.safeArea && sys.screenHeight ? Math.max(0, sys.screenHeight - sys.safeArea.bottom) : this.data.safeBottom;
     this.setData({ hudTop: this.computeHudTop(sys), safeBottom }, () => this.fitBoard());
@@ -854,6 +956,7 @@ Page({
     const ticket = this.fitTicket = (this.fitTicket || 0) + 1;
     wx.createSelectorQuery().in(this).select('.board').boundingClientRect(rect => {
       if (this.dead || ticket !== this.fitTicket || !rect || !rect.width || rect.height < 20) return;
+      this.boardRect = rect;
       const boardStyle = L.cssVarString(rect.width, rect.height);
       if (this.data.boardStyle !== boardStyle) this.setData({ boardStyle });
     }).exec();
@@ -928,7 +1031,7 @@ Page({
     const phaseBefore = this.game.phase;
     const res = E.apply(this.game, act);
     if (!res.ok) {
-      wx.showToast({ title: res.reason || '这一步不合法', icon: 'none', duration: 1600 });
+      this.showRuleHint(res.reason || '这一步不合法');
       this.buzz('heavy');
       this.pump();
       return false;
@@ -970,7 +1073,7 @@ Page({
     // 先本地校验一遍：不合法的动作不必写库
     const v = E.validate(this.game, act);
     if (!v.ok) {
-      wx.showToast({ title: v.reason || '这一步不合法', icon: 'none', duration: 1600 });
+      this.showRuleHint(v.reason || '这一步不合法');
       this.buzz('heavy');
       return false;
     }
@@ -1174,7 +1277,7 @@ Page({
       if (i >= 0) list.splice(i, 1);
       else if (list.length < 3) list.push(v);
       else {
-        wx.showToast({ title: '最多选 3 种，先取消一种', icon: 'none' });
+        this.showRuleHint('最多选 3 种，先取消一种');
         this.buzz('heavy');
         return;
       }
@@ -1189,7 +1292,7 @@ Page({
       const starts = (this.data.starts || [3, 3, 3]).slice();
       const next = starts[lane] + parseInt(v, 10);
       if (next < R.SHIP.startMin || next > R.SHIP.startMax) {
-        wx.showToast({ title: `起点只能在 ${R.SHIP.startMin}–${R.SHIP.startMax}`, icon: 'none' });
+        this.showRuleHint(`起点只能在 ${R.SHIP.startMin}–${R.SHIP.startMax}`);
         this.buzz('heavy');
         return;
       }
@@ -1203,7 +1306,7 @@ Page({
       // 领航员：给当前选中的航线加位移
       const laneStr = pick.pilotLane;
       if (laneStr === undefined) {
-        wx.showToast({ title: '先选一艘船', icon: 'none' });
+        this.showRuleHint('先选一艘船');
         this.buzz('heavy');
         return;
       }
@@ -1214,7 +1317,7 @@ Page({
       const moves = this.pilotDraft(lane,dv,max);
       const legal = moves.length ? E.validate(this.game,{type:'PILOT_MOVE',seat:this.me,moves}) : {ok:true};
       if (!legal.ok) {
-        wx.showToast({ title: legal.reason, icon: 'none' });
+        this.showRuleHint(legal.reason);
         this.buzz('heavy');
         return;
       }
@@ -1251,7 +1354,7 @@ Page({
   onRollTap() {
     if (this.busy) return;
     if (this.data.primary.action !== 'roll' || this.data.primary.disabled) {
-      wx.showToast({ title: '还没轮到掷骰', icon: 'none', duration: 1200 });
+      this.showRuleHint('还没轮到掷骰');
       return;
     }
     this.buzz('light');
@@ -1330,6 +1433,7 @@ Page({
   },
 
   onPilotTarget(e) {
+    if (this.blockBoardTap) return;
     const {lane,v} = e.currentTarget.dataset;
     if (this.busy || !this.data.isMyTurn || this.game.phase !== E.PHASE.PILOT || this.activeLane() !== Number(lane)) return;
     if (this.data.pilotTargets.some(t => t.lane === Number(lane) && t.delta === Number(v))) {
@@ -1337,8 +1441,32 @@ Page({
     }
   },
 
+  showRuleHint(ruleHint) {
+    clearTimeout(this.hintTimer);
+    this.setData({ ruleHint });
+    this.hintTimer = setTimeout(() => {
+      if (!this.dead) this.setData({ ruleHint: '' });
+    }, 1400);
+  },
+
+  placementStep() {
+    const g = this.game;
+    return `${g.voyage}:${g.vs.stepIndex}:${g.log.length}`;
+  },
+
+  cancelPlacement() { this.setData({ placement: null }); },
+
+  confirmPlacement() {
+    const draft = this.data.placement;
+    if (!draft || this.busy || !this.data.isMyTurn || this.game.phase !== E.PHASE.PLACE) return;
+    this.cancelPlacement();
+    if (draft.step !== this.placementStep()) return this.showRuleHint('局面已更新，请重新选择');
+    this.resetCamera();
+    this.commit({ type: 'PLACE', seat: this.me, spot: draft.spot });
+  },
+
   onSpotTap(e) {
-    if (this.busy) return;
+    if (this.busy || this.blockBoardTap) return;
     if (this.data.isMyTurn && this.game.phase === E.PHASE.PILOT) {
       const target = e.currentTarget.dataset;
       if (target.kind !== 'cargo') return;
@@ -1356,12 +1484,30 @@ Page({
     // 点到不能放的位置时给出明确反馈，而不是静默无反应
     const v = E.validate(this.game, { type: 'PLACE', seat: this.me, spot });
     if (!v.ok) {
-      wx.showToast({ title: v.reason || '这里不能放', icon: 'none', duration: 1500 });
+      this.cancelPlacement();
+      this.showRuleHint(v.reason || '这里不能放');
       this.buzz('heavy');
       return;
     }
+    const id = spot.kind + (spot.goods || spot.key || '');
+    if (this.data.placement && this.data.placement.id === id) return this.confirmPlacement();
+    const cost = V.spotMeta({ game: this.game, me: this.me, placing: true, hideEV: true }, spot).cost;
+    let name;
+    switch (spot.kind) {
+      case 'cargo': name = R.GOODS[spot.goods].name + '船'; break;
+      case 'insurance': name = R.INSURANCE.name; break;
+      case 'pirate': name = R.PIRATE.slots.find(s => s.key === spot.key).name; break;
+      case 'pilot': name = R.PILOT[spot.key].name; break;
+      default: name = (spot.kind === 'harbor' ? '港口 ' : '船坞 ') + spot.key;
+    }
+    const player = this.game.players[this.me];
+    let fee = `支付 ${cost} 比索`;
+    if (spot.kind === 'insurance') fee = `预收 ${R.INSURANCE.advance} 比索 · 承担赔付`;
+    else if (player.cash < cost) {
+      fee = player.shares.some(s => !s.mortgaged) ? `自动抵押 · ${fee}` : '盲乘客 · 免费上船';
+    }
     this.buzz('light');
-    this.commit({ type: 'PLACE', seat: this.me, spot });
+    this.setData({ ruleHint: '', placement: { id, spot, name, fee, step: this.placementStep() } });
   },
 
   onNextVoyage() {
@@ -1398,8 +1544,49 @@ Page({
   // 借款 / 赎回
   // -------------------------------------------------------------------------
 
+  // -------------------------------------------------------------------------
+  // 悬浮弹窗：操作 / 资产 / 更多
+  // -------------------------------------------------------------------------
+
+  /** 底栏「轮到你 · 出价 3」那一条：重新打开操作弹窗 */
+  onOpenOps() {
+    if (this.dead) return;
+    if (this.busy || !this.data.sheetType || !this.data.isMyTurn) return;
+    this.sheetDismissed = false;
+    this.setData({ opsOpen: true, showMore: false, showAssets: false });
+    this.buzz('light');
+  },
+
+  /** 点遮罩 / 关闭按钮收起操作弹窗。不丢已选内容，底栏会提示「点击继续」。 */
+  onCloseOps() {
+    if (this.dead) return;
+    this.sheetDismissed = true;
+    this.setData({ opsOpen: false });
+  },
+
+  onToggleAssets() {
+    if (this.dead) return;
+    this.setData({ showAssets: !this.data.showAssets, showMore: false, opsOpen: false });
+  },
+
+  onCloseAssets() {
+    if (this.dead) return;
+    this.setData({ showAssets: false });
+  },
+
+  onToggleMore() {
+    if (this.dead) return;
+    this.setData({ showMore: !this.data.showMore, showAssets: false, opsOpen: false });
+  },
+
+  onCloseMore() {
+    if (this.dead) return;
+    this.setData({ showMore: false });
+  },
+
   onToggleLoan() {
-    this.setData({ showLoan: !this.data.showLoan });
+    // 借款面板改为「更多」菜单里的入口：先关菜单再开面板
+    this.setData({ showLoan: !this.data.showLoan, showMore: false });
   },
 
   noop() {},
@@ -1438,8 +1625,16 @@ Page({
     this.render();
   },
 
-  onPortraitError() {
-    if (!this.dead) this.setData({ captainAvatar: '' });
+  onPortraitError(e) {
+    if (this.dead) return;
+    const idx = e && e.currentTarget && e.currentTarget.dataset ? Number(e.currentTarget.dataset.index) : NaN;
+    if (Number.isNaN(idx)) return;
+    // 该座位的头像按坏图处理：置空源并记下来，别每个 render 都重试一次坏链接
+    const avatars = Object.assign({}, this.data.avatars || {});
+    delete avatars[idx];
+    const broken = Object.assign({}, this.avatarBroken || {}, { [idx]: true });
+    this.avatarBroken = broken;
+    this.setData({ avatars });
   },
 
   onToggleEV() {

@@ -144,6 +144,50 @@ if (scenario === 'place') {
   advanceTo((g) => g.phase === E.PHASE.PLACE && E.currentSeat(g) === 0);
   page.disp.announce = { key: 1, who: '玛丽亚', title: '放置帮众', detail: '人参货舱 · 花费 1', tone: 'act' };
   page.render();
+} else if (scenario === 'ops') {
+  // 操作弹窗：轮到我出价的悬浮弹窗（局部信息决策）
+  advanceTo((g) => g.phase === E.PHASE.AUCTION && E.currentSeat(g) === 0);
+  page.sheetDismissed = false;
+  page.render();
+} else if (scenario === 'ops-cargo') {
+  // 操作弹窗：港务长装货（四选三）
+  advanceTo((g) => (g.phase === E.PHASE.HM_LOAD_CARGO || g.phase === E.PHASE.HM_PLACE_SHIPS) && E.currentSeat(g) === 0);
+  page.game.phase = E.PHASE.HM_LOAD_CARGO;
+  page.sheetDismissed = false;
+  page.render();
+} else if (scenario === 'pirate-board') {
+  // 海盗登船船满（可挤人）：直接构造 13 格满员的局面，看「挤掉谁」二级选项
+  const R = require(path.join(ROOT, 'engine/rules-data'));
+  const g = page.game;
+  const crew = R.GOODS.ginseng.slots.map((_, i) => ({ seat: 1 + (i % 3), slot: i, isPirate: false }));
+  g.vs.ships = [
+    { lane: 0, goods: 'ginseng', pos: 13, crew, arrived: false, docked: false, plundered: false, arrivedByPilot: false },
+    { lane: 1, goods: 'silk', pos: 5, crew: [], arrived: false, docked: false, plundered: false, arrivedByPilot: false },
+    { lane: 2, goods: 'jade', pos: 4, crew: [], arrived: false, docked: false, plundered: false, arrivedByPilot: false }
+  ];
+  g.vs.pirateSeats = { captain: 0, mate: null };
+  g.phase = E.PHASE.PIRATE_BOARD;
+  g.vs.boardQueue = [{ seat: 0, pirate: 'captain' }];
+  g.vs.boardPos = 0;
+  g.vs.boardLanes = [0];
+  page.setData({ choicePick: { board: '0' } });
+  page.sheetDismissed = false;
+  page.render();
+} else if (scenario === 'assets') {
+  // 资产弹窗：帮众 / 股票 / 骰子
+  advanceTo((g) => g.phase === E.PHASE.PLACE && E.currentSeat(g) === 0);
+  page.setData({ showAssets: true });
+  page.render();
+} else if (scenario === 'more') {
+  // 更多菜单：收益估算 / 借款 / 日志 / 退出
+  advanceTo((g) => g.phase === E.PHASE.PLACE && E.currentSeat(g) === 0);
+  page.setData({ showMore: true });
+  page.render();
+} else if (scenario === 'dismissed') {
+  // 弹窗收起后的底栏：应显示「轮到你 · 出价 X」可点开
+  advanceTo((g) => g.phase === E.PHASE.AUCTION && E.currentSeat(g) === 0);
+  page.sheetDismissed = true;
+  page.render();
 } else if (scenario === 'turncue') {
   // 轮到别人：过场应压暗牌桌并居中大字
   advanceTo((g) => g.phase === E.PHASE.PLACE && E.currentSeat(g) !== 0);

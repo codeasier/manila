@@ -362,7 +362,11 @@ Page({
     const avatarOf = (uid) => {
       if (uid === myUid) {
         const p = store.getProfile();
-        return p.avatar || p.avatarData || '';
+        const own = p.avatar || p.avatarData || '';
+        // 本机头像有时只是默认占位图（assets/ 开头）：此时有上云缩略图就优先用它，
+        // 避免自己看到默认头像、别人看到真头像
+        if (own && own.indexOf('assets/') < 0) return own;
+        return p.avatarData || own || '';
       }
       const hit = profiles.map[uid];
       return (hit && hit.avatarData) || '';

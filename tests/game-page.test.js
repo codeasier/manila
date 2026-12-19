@@ -314,6 +314,16 @@ test('点击已占用的点位会被拒绝并给出提示', () => {
     assert.ok(r.ok, r.reason);
   }
   assert.strictEqual(p.game.phase, E.PHASE.PLACE, '应处于放置阶段');
+  const cash = p.game.players[0].cash;
+  const tapA = { currentTarget: { dataset: { kind: 'harbor', key: 'A' } } };
+  p.onSpotTap(tapA);
+  assert.strictEqual(p.data.placement.fee, '支付 4 比索');
+  assert.strictEqual(p.game.players[0].cash, cash);
+  assert.strictEqual(p.game.vs.harborSlots.A, null);
+  p.cancelPlacement();
+  p.confirmPlacement();
+  assert.strictEqual(p.game.vs.harborSlots.A, null);
+  p.onSpotTap(tapA);
   p.onSpotTap({ currentTarget: { dataset: { kind: 'harbor', key: 'A' } } });
   assert.strictEqual(p.game.vs.harborSlots.A, 0, '0 号应占港口 A');
 
@@ -804,6 +814,44 @@ test('board-view：货舱位坐标落在空船素材的凹槽上', () => {
   });
 });
 
+test('样式：船尾收益标签不能压住玉船第 4 个船舱槽位', () => {
+  // 玉 4 格里的最后一格圆心 in 81.8% 船高处（24rpx 直径 → 底边距船底仅约 13rpx），
+  // 而 .ship__tag 高约 25rpx。原先 bottom:0 放在船内会把第 4 槽整块盖住，
+  // 画面看上去玉船只有 3 个位（玩家以为规则错位）。标签必须离开船体内部。
+  const fs = require('fs');
+  const css = fs
+    .readFileSync(path.join(ROOT, 'pages/game/game.wxss'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = css.match(/\.ship__tag\s*\{[^}]*\}/);
+  assert.ok(rule, '.ship__tag 规则应存在');
+  assert.ok(!/bottom\s*:\s*0\s*;/.test(rule[0]), '.ship__tag 不能贴船底（会盖住第 4 舱位）');
+  assert.ok(!/top\s*:\s*\d+%/.test(rule[0]) || /bottom\s*:\s*100%/.test(rule[0]),
+    '标签应移到船头上方（bottom:100%），不能留在船身占槽位区');
+  assert.ok(/bottom\s*:\s*100%/.test(rule[0]), '标签应挂在船头上方外侧');
+  // 槽位坐标校验：第 4 槽必须在甲板下缘以内（与 HOLD_SLOTS 同步）
+  const V = require('../manila-independent/pages/game/board-view');
+  const last = V.HOLD_SLOTS[V.HOLD_SLOTS.length - 1];
+  assert.ok(last.y > 80 && last.y < 90, '第 4 槽圆心应在 80%–90% 船高处');
+});
+
+test('样式：货船 EV 角标不能压在船头货物牌 / 利润标签 / 玉船第 4 槽上', () => {
+  // 回归：曾把 .ev--ship 放船头右上（right:-24rpx; top:-6rpx），
+  // 既压住居中的船头货物牌（「玉」字牌）又与上移到船头的利润标签相接；
+  // 后改挂船尾右下又会压住玉船第 4 槽的一角。最终改挂船尾正下方居中。
+  const fs = require('fs');
+  const css = fs
+    .readFileSync(path.join(ROOT, 'pages/game/game.wxss'), 'utf8')
+    .replace(/\/\*[\s\S]*?\*\//g, '');
+  const rule = css.match(/\.ev--ship\s*\{[^}]*\}/);
+  assert.ok(rule, '.ev--ship 规则应存在');
+  assert.ok(/top\s*:\s*100%/.test(rule[0]), 'EV 应挂在船尾下方（top:100%）');
+  assert.ok(/left\s*:\s*50%/.test(rule[0]) && /translateX\(-50%\)/.test(rule[0]), 'EV 应在船尾下方水平居中');
+  assert.ok(!/right\s*:\s*-24rpx/.test(rule[0]) && !/right\s*:\s*-26rpx/.test(rule[0]),
+    'EV 不能再挂船头/船尾右侧（会压货物牌或第 4 槽）');
+  // 挂在船体外侧后，mapFit 下界必须把 EV 高度算进去，否则 0 格船的 EV 被牌桌底裁掉
+  assert.ok(L.EV_TAIL_RPX > 20, 'layout 应导出船尾 EV 高度常量给 mapFit 用');
+});
+
 test('layout：飘字落点落在对应元素上', () => {
   // 货舱落点应在该航道中心
   const a = L.anchorOf({ kind: 'cargo', goods: 'jade' }, 1);
@@ -975,6 +1023,7 @@ test('非法点击给出提示而不是静默无反应', () => {
 
   // 先占掉港口 A（关动画时立即生效）
   p.onSpotTap({ currentTarget: { dataset: { kind: 'harbor', key: 'A' } } });
+  p.confirmPlacement();
   assert.strictEqual(p.game.vs.harborSlots.A, 0);
 
   // 回到轮到我放置的局面（上一个动作已推进到别的阶段）
@@ -991,9 +1040,26 @@ test('非法点击给出提示而不是静默无反应', () => {
   // 再点已被占用的位置：应弹提示，而不是静默无反应
   toasts = [];
   p.onSpotTap({ currentTarget: { dataset: { kind: 'harbor', key: 'A' } } });
-  assert.ok(toasts.length > 0, '点击不可放的位置应给出提示');
-  assert.ok((toasts[0].title || '').length > 0, '提示应有文案');
+  assert.strictEqual(toasts.length, 0);
+  assert.ok(p.data.ruleHint, '点击不可放的位置应给出非阻塞提示');
   assert.strictEqual(p.game.vs.harborSlots.A, 0, '非法点击不应改变状态');
+});
+
+test('拖动折返、长按和双指缩放不能触发点位，回中后可正常轻点', () => {
+  const p = bootGame({ n: '4', level: 'normal', seed: '7' });
+  p.boardRect = { left: 0, top: 100, width: 360, height: 400 };
+  const pt = clientX => ({ clientX, clientY: 300 });
+  const start = () => p.startBoardTouch({ touches: [pt(180)], timeStamp: 0 });
+  const end = timeStamp => p.endBoardTouch({ touches: [], changedTouches: [pt(180)], timeStamp });
+  start(); p.moveBoardTouch({ touches: [pt(188)] }); end(120);
+  assert.ok(p.blockBoardTap);
+  start(); end(250); assert.ok(p.blockBoardTap);
+  p.startBoardTouch({ touches: [pt(160), pt(200)], timeStamp: 0 });
+  p.moveBoardTouch({ touches: [pt(80), pt(280)] });
+  assert.strictEqual(p.camera.scale, 2.2);
+  end(150); assert.ok(p.blockBoardTap);
+  p.resetCamera(); assert.strictEqual(p.data.cameraStyle, '');
+  start(); end(249); assert.strictEqual(p.blockBoardTap, false);
 });
 
 test('多个动画定时器互不覆盖，页面卸载时一并清掉', () => {
@@ -1104,13 +1170,15 @@ test('牌桌关键布局类都在样式里（防止正则批量替换误删）',
   // 样式完整性没有任何测试覆盖，所以这里显式检查关键类名必须存在。
   // v2：航道格线已画在背景图上，zlabel/track/cell 不再是 CSS 类
   // （航道只留 .lane 热区做高亮框）。
+  // v3：资产区从底栏工作台改成「摘要条 + 资产弹窗」，关键类随之换成
+  // minebar / assets / ops（原 mine、mine__cols、mcard 已删除）。
   const required = [
     'board', 'board__bg', 'map', 'banner', 'berth', 'berth__img',
     'pirate', 'pirate__img', 'lanes', 'lane',
     'ships', 'shippos', 'ship', 'ship__img', 'hold', 'cslot',
     'sidecard', 'sidecard__img', 'parked', 'dicestage', 'sdie',
     'topbar', 'stagecard', 'market', 'seats', 'action', 'actionbar',
-    'mine', 'mine__cols', 'mcard', 'tray', 'scard', 'die', 'rollbtn'
+    'minebar', 'assets', 'ops', 'moremenu', 'tray', 'scard', 'die', 'rollbtn'
   ];
   const missing = required.filter((c) => !new RegExp('\\.' + c + '[\\s,{:.]').test(css));
   assert.deepStrictEqual(missing, [], `样式缺少关键类：${missing.join(', ')}`);
@@ -1263,8 +1331,8 @@ test('layout：船头锚点对准当前格中心，且船尾不被牌桌底裁�
     );
   }
 
-  // mapFit 算出的缩放必须让「上界 → 0 格船尾」完整落在牌桌里，
-  // 否则船在起点时船尾会被牌桌底裁掉。
+  // mapFit 算出的缩放必须让「上界 → 0 格船尾 + 船尾下方的 EV 角标」完整落在牌桌里，
+  // 否则船在起点时船尾/EV 会被牌桌底裁掉。
   const cases = [
     { w: 375, h: 497 }, // iPhone X，无选项组
     { w: 375, h: 438 }, // 领航员阶段 2 个选项组（牌桌最矮）
@@ -1275,12 +1343,13 @@ test('layout：船头锚点对准当前格中心，且船尾不被牌桌底裁�
     const f = L.mapFit(w, h);
     const fullH = w * (1334 / 750);
     const shipHpx = (L.SHIP.height * w) / 750;
-    const tailPct = L.shipBowY(0) + (shipHpx / fullH) * 100;
+    const evPx = (L.EV_TAIL_RPX * w) / 750;
+    const tailPct = L.shipBowY(0) + ((shipHpx + evPx) / fullH) * 100;
     const spanPct = tailPct - L.VIEW.top;
     const needPx = (fullH * f.scale * spanPct) / 100;
     assert.ok(
       needPx <= h + 0.01,
-      `${w}x${h}：上界到船尾需 ${needPx.toFixed(1)}px，超出牌桌高 ${h}px`
+      `${w}x${h}：上界到船尾+EV 需 ${needPx.toFixed(1)}px，超出牌桌高 ${h}px`
     );
     assert.ok(f.scale <= 1, '缩放系数不应超过 1（不放大）');
     assert.ok(f.scale > 0.5, `${w}x${h}：缩放系数 ${f.scale.toFixed(3)} 过小，地图会看不清`);
