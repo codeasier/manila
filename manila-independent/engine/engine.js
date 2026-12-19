@@ -732,7 +732,7 @@ const HANDLERS = {
     p.shares.push({ goods: g, mortgaged: false });
     vs.shareBought = true;
     events.push({ type: 'BUY_SHARE', seat: action.seat, goods: g, price });
-    pushLog(state, `港务长买入 ${R.GOODS[g].name} 股票，花费 ${price}`);
+    pushLog(state, state.config.announceShare === false ? '港务长已购入股票' : `港务长买入 ${R.GOODS[g].name} 股票，花费 ${price}`);
     state.phase = PHASE.HM_LOAD_CARGO;
   },
 

@@ -85,6 +85,31 @@ cases.forEach(([type, extra, title]) => {
   });
 });
 
+test('好友房购股：普通与精简横幅、飘字、日志遵守房间开关', () => {
+  for (const announceShare of [false, true]) {
+    const game = E.createGame({ playerCount: 4, seed: 3, config: { announceShare } });
+    game.phase = E.PHASE.HM_BUY_SHARE;
+    game.harborMaster = 2;
+    game.market.silk = 1;
+    const { ok, events } = E.apply(game, { type: 'BUY_SHARE', seat: 2, goods: 'silk' });
+    assert.ok(ok && TL.willAnnounce(events, game));
+    assert.strictEqual(game.log.some(l => l.text.includes('丝绸')), announceShare);
+    for (const me of [0, 2]) {
+      for (const build of [TL.buildTimeline, TL.buildAnnounceTimeline]) {
+        const disp = mkDisp();
+        let shown = '';
+        for (const step of build({ game, events, disp, me }).steps) {
+          step.fn();
+          shown += JSON.stringify([disp.banner, disp.floats]);
+        }
+        assert.ok(shown.includes('已购入股票'));
+        assert.strictEqual(shown.includes('丝绸'), announceShare || me === 2);
+      }
+    }
+    assert.equal(TL.describe({ type: 'SKIP_SHARE', seat: 2 }, game, 0).title, '港务长未购入股票');
+  }
+});
+
 console.log('\n二、局部反馈与批量到港');
 test('三船到港只响一次，依序进泊位，最后一船完成后才结束', () => {
   const events = [2, 0, 1].map((lane, i) => ({type:'ARRIVE', lane, goods:['jade','silk','ginseng'][i], berth:'ABC'[i]}));

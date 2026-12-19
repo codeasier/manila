@@ -51,8 +51,13 @@ const ANNOUNCE_TYPES = [
 const PRIVATE_TYPES = ['MORTGAGE', 'REDEEM', 'BLIND_PASSENGER'];
 
 /** 这批事件里有没有关键横幅 */
-function willAnnounce(events) {
-  return (events || []).some((ev) => ev && ANNOUNCE_TYPES.indexOf(ev.type) >= 0);
+function roomShare(ev, game) {
+  return (ev.type === 'BUY_SHARE' || ev.type === 'SKIP_SHARE') &&
+    game && game.config && typeof game.config.announceShare === 'boolean';
+}
+
+function willAnnounce(events, game) {
+  return (events || []).some((ev) => ev && (ANNOUNCE_TYPES.includes(ev.type) || roomShare(ev, game)));
 }
 
 /** 货物名，容错：拿不到就返回「—」，绝不抛错打断整条时间轴 */
@@ -76,8 +81,13 @@ function laneGoods(game, lane) {
  * @param {object} ev   引擎事件
  * @param {object} game 引擎状态（只读，用于取航线上的货物名）
  */
-function describe(ev, game) {
+function describe(ev, game, me) {
   if (!ev || PRIVATE_TYPES.indexOf(ev.type) >= 0) return null;
+  if (roomShare(ev, game)) {
+    if (ev.type === 'SKIP_SHARE') return { title: '港务长未购入股票' };
+    const show = game.config.announceShare || ev.seat === me;
+    return { title: '港务长已购入股票', detail: show ? goodsText(ev.goods) : '' };
+  }
   const lane = (n) => laneGoods(game, n);
   switch (ev.type) {
     case 'AUCTION_WON':
@@ -222,7 +232,7 @@ function buildTimeline(opts) {
   let bannerEnd = 0;
   batches(events).forEach((ev) => {
     if (opts.cue && opts.cues[ev.type]) at(t, () => opts.cue(ev.type));
-    if (eventBanner(steps, disp, game, t, ev)) bannerEnd = t + T.banner;
+    if (eventBanner(steps, disp, game, t, ev, opts.me)) bannerEnd = t + T.banner;
     switch (ev.type) {
       // ---------------- 拍卖 ----------------
       case 'BID': {
@@ -258,7 +268,7 @@ function buildTimeline(opts) {
       // ---------------- 港务长履职 ----------------
       case 'BUY_SHARE': {
         at(t, () => {
-          float(L.ANCHOR.market.x, L.ANCHOR.market.y, `买入${goodsName(ev.goods)} −${ev.price}`, 'cost');
+          if (!roomShare(ev, game)) float(L.ANCHOR.market.x, L.ANCHOR.market.y, `买入${goodsName(ev.goods)} −${ev.price}`, 'cost');
           flashSeat(ev.seat);
         });
         t += T.gap * 1.4;
@@ -267,7 +277,7 @@ function buildTimeline(opts) {
 
       case 'SKIP_SHARE': {
         at(t, () => {
-          float(50, 30, '港务长不买股票', 'pass');
+          if (!roomShare(ev, game)) float(50, 30, '港务长不买股票', 'pass');
         });
         t += T.gap;
         break;
@@ -621,8 +631,8 @@ function buildTimeline(opts) {
   return { steps, total, clearSeats };
 }
 
-function eventBanner(steps, disp, game, t, ev) {
-  const text = describe(ev, game);
+function eventBanner(steps, disp, game, t, ev, me) {
+  const text = describe(ev, game, me);
   if (!text) return false;
   const player = game.players[ev.seat];
   banner(steps, disp, t, text.title, [player && player.name, text.detail].filter(Boolean).join(' · '));
@@ -635,7 +645,7 @@ function buildAnnounceTimeline(opts) {
   const steps = [];
   let t = 0;
   batches(events).forEach((ev) => {
-    if (eventBanner(steps, disp, game, t, ev)) t += T.banner;
+    if (eventBanner(steps, disp, game, t, ev, opts.me)) t += T.banner;
   });
 
   steps.sort((a, b) => a.t - b.t);

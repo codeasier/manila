@@ -32,7 +32,7 @@ const POLL_MS = 1500;
  *   roomId      房间 id
  *   me          我的座位号
  *   seed        房间种子（服务端开局时生成）
- *   humanCount  真人数量（座位 >= humanCount 的是 AI）
+ *   humanCount  真人数量（真人座位不一定连续）
  *   onActions   收到新动作时回调 (rows) —— 按 seq 升序
  *   onStatus    状态变化回调 ('connecting' | 'synced' | 'offline')
  */

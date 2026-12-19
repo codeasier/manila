@@ -67,6 +67,11 @@
           <text>超时由 AI 代走一步</text>
           <switch checked="{{turnAuto}}" bindchange="onToggleTurnAuto" color="#d4af37" />
         </label>
+        <label class="fill-policy">
+          <text>购入股票播报</text>
+          <switch checked="{{announceShare}}" bindchange="onToggleShare" color="#d4af37" />
+        </label>
+        <text class="block__note">{{announceShare ? '向所有人播报购入的股票类型' : '其他人只知道港务长是否购入股票'}}</text>
         <button class="btn-gold" disabled="{{busy}}" bindtap="onCreate">
           <text class="btn-gold__text">{{busy ? '创建中…' : '创建房间'}}</text>
         </button>
@@ -99,7 +104,8 @@
         <text class="code__text">{{code}}</text>
         <text class="code__hint">复制</text>
       </view>
-      <text wx:if="{{slots.length}}" class="block__note">{{turnLabel}}{{turnSeconds ? (turnAuto ? ' · 超时 AI 代走' : ' · 超时仅提醒') : ''}}</text>
+        <text wx:if="{{slots.length}}" class="block__note">{{turnLabel}}{{turnSeconds ? (turnAuto ? ' · 超时 AI 代走' : ' · 超时仅提醒') : ''}}</text>
+        <text class="block__note">开局随机分配号位 · {{announceShare ? '播报股票类型' : '仅播报是否购股'}}</text>
       <button wx:if="{{botsToFill > 0}}" class="invite" open-type="share">邀请微信好友</button>
     </view>
 
@@ -116,7 +122,7 @@
           <text wx:else class="crew-face">{{item.initial}}</text>
           <view class="crew-info">
             <text class="crew-name">{{item.name}}</text>
-            <text class="crew-role {{item.host ? 'host' : ''}}">{{item.number}}号位{{item.empty ? '' : ' · ' + item.role}}</text>
+            <text class="crew-role {{item.host ? 'host' : ''}}">列表 {{item.number}}号{{item.empty ? '' : ' · ' + item.role}}</text>
           </view>
           <text wx:if="{{item.empty}}" class="crew-role">{{waitForHumans ? '等好友' : (isHost ? '开局 AI 补位' : '可由 AI 补位')}}</text>
           <text wx:else class="crew-check {{item.ready ? '' : 'pending'}}">{{item.ready ? '已准备' : '未准备'}}</text>

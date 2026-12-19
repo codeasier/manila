@@ -308,6 +308,7 @@ Page({
     this.seed = st.seed;
     this.playerCount = st.playerCount;
     this.humanCount = st.humans;
+    this.humanSeats = st.names;
     this.levels = Array.from({ length: st.playerCount }, () => 'normal');
 
     const botNames = ['阿昌', '玛丽亚', '老周', '安娜'];
@@ -320,7 +321,7 @@ Page({
       playerCount: st.playerCount,
       seed: st.seed,
       names,
-      config: st.config || {}
+      config: Object.assign({}, st.config, RC.normalize(st.config).config)
     });
 
     // 房间级的每步时限与超时托管（建房时由房主选定，随 room_state 下发）。
@@ -500,7 +501,7 @@ Page({
     // 「离线」只是显示用的状态（失联 25 秒就置位），离真正该代走还差得远，
     // 拿它当触发条件会让玩家刚切个后台就被 AI 抢走回合。
     if (info.remaining === 0) {
-      if (seat >= this.humanCount) return;
+      if (!RC.isHuman(this, seat)) return;
       const key = this.replayed + ':' + seat;
       if (this.timeoutKey === key) return;
       this.timeoutKey = key;
@@ -532,7 +533,7 @@ Page({
       if (this.data.awayHint) this.setData({awayHint:''});
       let act = Object.assign({}, row.action, {seat: Number(row.seat)});
       if (act.type === 'TIMEOUT') {
-        if (act.seat !== E.currentSeat(this.game) || act.seat >= this.humanCount || act.seat < 0) return;
+        if (act.seat !== E.currentSeat(this.game) || !RC.isHuman(this, act.seat)) return;
         act = AI.decide(this.game,act.seat,'normal',AI.makeRng((this.seed ^ this.replayed) || 1));
         if (!act) return;
         if (!restoring) wx.showToast({title:`${act.seat+1}号离线，AI 代操作`,icon:'none'});
@@ -548,7 +549,7 @@ Page({
         const res = Ledger.apply(this, act);
         if (!res.ok) return;
         applied += 1;
-        const important = TL.willAnnounce(res.events);
+        const important = TL.willAnnounce(res.events, this.game);
         const animate = this.animOn && (important || res.events.some(e => ['ROLL','PLACE'].includes(e.type)));
         if (!restoring && !animate) this.quickSound(res.events);
         if (restoring) return;
@@ -1252,7 +1253,7 @@ Page({
     if (g.phase === E.PHASE.GAME_OVER || g.phase === E.PHASE.PRICE_UP) return;
     const seat = E.currentSeat(g);
     if (seat < 0) return;
-    const isBot = seat >= this.humanCount;
+    const isBot = !RC.isHuman(this, seat);
     const isAuto = !isBot && !!(this.autoSeats && this.autoSeats[seat]);
     // 真人且未托管：等他自己操作
     if (!isBot && !isAuto) return;
@@ -1397,7 +1398,7 @@ Page({
    */
   playAnnounce(events, done) {
     if (this.dead) return;
-    const plan = TL.buildAnnounceTimeline({ events, disp: this.disp, game: this.game });
+    const plan = TL.buildAnnounceTimeline({ events, disp: this.disp, game: this.game, me: this.me });
     if (!plan.steps.length) {
       if (done) done();
       return;
@@ -1935,7 +1936,7 @@ Page({
     const { seats, playerTip } = this.data;
     const s = seats[index];
     if (!s || (playerTip && playerTip.seat === s.seat)) return this.closePlayer();
-    const kind = s.isMe ? '我' : (!this.data.online || s.seat >= this.humanCount ? 'AI' : '好友');
+    const kind = s.isMe ? '我' : (!this.data.online || !RC.isHuman(this, s.seat) ? 'AI' : '好友');
     // 首尾向屏内展开，中间座位按比例移动。
     const anchor = 100 * index / Math.max(1, seats.length - 1);
     this.setData({ playerTip: { seat: s.seat, kind, anchor } });

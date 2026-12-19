@@ -50,7 +50,7 @@ function normalize(raw) {
     // 避免服务端和界面各持一种理解
     auto: seconds > 0 && auto,
     // 写回云端的形状（rooms.config），字段名与 schema 保持一致
-    config: { turnSeconds: seconds, turnAuto: seconds > 0 && auto }
+    config: { turnSeconds: seconds, turnAuto: seconds > 0 && auto, announceShare: cfg.announceShare === true }
   };
 }
 
@@ -60,4 +60,11 @@ function label(seconds) {
   return s > 0 ? s + ' 秒/步' : '不限时';
 }
 
-module.exports = { TURN_LIMITS, DEFAULT_TURN_SECONDS, OFFLINE_AUTO, normalize, label };
+// room_state.names 只包含真人；随机排座后，AI 可以出现在任意位置。
+function isHuman(room, seat) {
+  return seat >= 0 && (room.humanSeats
+    ? Object.prototype.hasOwnProperty.call(room.humanSeats, seat)
+    : seat < room.humanCount);
+}
+
+module.exports = { TURN_LIMITS, DEFAULT_TURN_SECONDS, OFFLINE_AUTO, normalize, label, isHuman };

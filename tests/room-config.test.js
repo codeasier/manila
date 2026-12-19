@@ -23,7 +23,7 @@ ok('默认 30 秒、默认开启托管', () => {
   assert.equal(c.seconds, 30);
   assert.equal(c.auto, true);
   assert.equal(c.limited, true);
-  assert.deepEqual(c.config, { turnSeconds: 30, turnAuto: true });
+  assert.deepEqual(c.config, { turnSeconds: 30, turnAuto: true, announceShare: false });
 });
 
 ok('空对象 / null / 非对象都回落到默认值', () => {
@@ -57,7 +57,18 @@ ok('不限时（0）关闭托管，config 里也写 0', () => {
   assert.equal(c.seconds, 0);
   assert.equal(c.limited, false);
   assert.equal(c.auto, false, '没有计时就不存在超时，托管必须为假');
-  assert.deepEqual(c.config, { turnSeconds: 0, turnAuto: false });
+  assert.deepEqual(c.config, { turnSeconds: 0, turnAuto: false, announceShare: false });
+});
+
+ok('购股明细仅在明确开启时公开，不依赖计时开关', () => {
+  const cfg = RC.normalize({ turnSeconds: 0, announceShare: true }).config;
+  assert.equal(RC.normalize(cfg).config.announceShare, true);
+  assert.equal(RC.normalize({ announceShare: 'false' }).config.announceShare, false);
+});
+
+ok('随机号位以真人名单为准，首位和中间均可由 AI 补位', () => {
+  const room = { humanSeats: { 1: '甲', 3: '乙' }, humanCount: 2 };
+  assert.deepEqual([0, 1, 2, 3].map(s => RC.isHuman(room, s)), [false, true, false, true]);
 });
 
 ok('turnAuto 只有明确的 false 才算关；缺字段按开处理', () => {

@@ -129,7 +129,7 @@ BEGIN
   IF v_uid IS NULL OR v_uid = '' OR v_uid LIKE 'anon%' THEN
     RAISE EXCEPTION '请先登录' USING ERRCODE = '42501';
   END IF;
-  SELECT * INTO v_room FROM public.rooms WHERE code = upper(trim(coalesce(p_code, '')));
+  SELECT * INTO v_room FROM public.rooms WHERE code = upper(trim(coalesce(p_code, ''))) FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION '房间号不存在';
   END IF;
@@ -178,7 +178,7 @@ BEGIN
 END
 $$;
 
--- 9. 房主开局：按加入先后排座位，服务端生成种子
+-- 9. 开局时一次性抽取号位，未抽到的号位由 AI 补齐。重连读取已保存的 seat。
 CREATE OR REPLACE FUNCTION public.room_start(p_room_id bigint)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -194,7 +194,7 @@ BEGIN
   IF v_uid IS NULL OR v_uid = '' OR v_uid LIKE 'anon%' THEN
     RAISE EXCEPTION '请先登录' USING ERRCODE = '42501';
   END IF;
-  SELECT * INTO v_room FROM public.rooms WHERE id = p_room_id;
+  SELECT * INTO v_room FROM public.rooms WHERE id = p_room_id FOR UPDATE;
   IF NOT FOUND OR v_room.status <> 'waiting' THEN
     RAISE EXCEPTION '房间不在等待中';
   END IF;
@@ -206,12 +206,16 @@ BEGIN
   IF v_pending > 0 THEN
     RAISE EXCEPTION '还有成员未准备';
   END IF;
-  UPDATE public.room_members m SET seat = s.n - 1
-  FROM (
+  WITH members AS (
     SELECT id, row_number() OVER (ORDER BY id) AS n
     FROM public.room_members WHERE room_id = p_room_id
-  ) s
-  WHERE m.id = s.id;
+  ), seats AS (
+    SELECT seat, row_number() OVER (ORDER BY random()) AS n
+    FROM generate_series(0, v_room.player_count - 1) AS slots(seat)
+  )
+  UPDATE public.room_members m SET seat = seats.seat
+  FROM members JOIN seats USING (n)
+  WHERE m.id = members.id;
   v_seed := floor(random() * 2147483646)::integer + 1;
   UPDATE public.rooms SET status = 'playing', seed = v_seed, started_at = now() WHERE id = p_room_id;
   RETURN jsonb_build_object('status', 'playing', 'seed', v_seed);
@@ -232,7 +236,7 @@ BEGIN
   IF v_uid IS NULL OR v_uid = '' OR v_uid LIKE 'anon%' THEN
     RAISE EXCEPTION '请先登录' USING ERRCODE = '42501';
   END IF;
-  SELECT * INTO v_room FROM public.rooms WHERE id = p_room_id;
+  SELECT * INTO v_room FROM public.rooms WHERE id = p_room_id FOR UPDATE;
   IF NOT FOUND THEN
     RAISE EXCEPTION '房间不存在';
   END IF;
@@ -285,7 +289,7 @@ BEGIN
   IF v_uid IS NULL OR v_uid = '' OR v_uid LIKE 'anon%' THEN
     RAISE EXCEPTION '请先登录' USING ERRCODE = '42501';
   END IF;
-  SELECT * INTO v_room FROM public.rooms WHERE id = p_room_id;
+  SELECT * INTO v_room FROM public.rooms WHERE id = p_room_id FOR UPDATE;
   IF NOT FOUND OR v_room.status <> 'waiting' THEN
     RAISE EXCEPTION '房间不在等待中';
   END IF;

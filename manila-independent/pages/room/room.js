@@ -4,7 +4,7 @@
  * 房间数据在云端（rooms / room_members 表），写入一律走服务端函数：
  *   room_create 建房（服务端生成 6 位房间号，房主自动成为第一个成员）
  *   room_join   按房间号加入（已开局 / 满员会被拒）
- *   room_start  房主开局（服务端按加入先后排座位、生成种子）
+ *   room_start  房主开局（服务端随机分配座位、生成种子）
  * 客户端只有这三张表的读权限 —— 座位、种子、成员都不可伪造。
  *
  * ⚠️ 登录是硬前置：没有真实会话时服务端函数的 auth.uid() 为空，
@@ -42,6 +42,7 @@ Page({
     turnLimits: RC.TURN_LIMITS,
     turnSeconds: RC.DEFAULT_TURN_SECONDS,
     turnAuto: true,
+    announceShare: false,
     turnLabel: RC.label(RC.DEFAULT_TURN_SECONDS),
 
     // room：等待区
@@ -240,6 +241,10 @@ Page({
     this.setData({ turnAuto: !!e.detail.value });
   },
 
+  onToggleShare(e) {
+    this.setData({ announceShare: e.detail.value === true });
+  },
+
   /** 我的显示名：优先用会话里的昵称，退回本地档案 */
   /**
    * 我的显示名：优先用本机资料里改过的昵称，其次微信会话昵称，最后兜底。
@@ -257,7 +262,7 @@ Page({
     if (this.data.busy) return;
     this.setData({ busy: true, error: '' });
     // 时限与托管都是房主在建房时定的，写进 rooms.config 后所有成员一致生效
-    const cfg = RC.normalize({ turnSeconds: this.data.turnSeconds, turnAuto: this.data.turnAuto });
+    const cfg = RC.normalize(this.data);
     const { data, error } = await Promise.resolve(cloud.database.rpc('room_create', {
       p_name: this.myName(),
       p_player_count: this.data.playerCount,
@@ -413,6 +418,7 @@ Page({
       seed: room.seed || 0,
       turnSeconds: roomCfg.seconds,
       turnAuto: roomCfg.auto,
+      announceShare: roomCfg.config.announceShare,
       turnLabel: RC.label(roomCfg.seconds),
       reconnecting: false, retrying: false, slots,
       pendingNames: pending.map(s => `${s.number}号·${s.isMe ? '我' : s.name}`).join('、'),
