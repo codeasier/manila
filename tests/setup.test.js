@@ -53,4 +53,15 @@ assert.equal(page.data.variantCount, 1);
 assert.equal(page.data.expanded, false);
 page.onToggleVariant(remainder);
 assert.equal(page.data.activePreset, 2);
+assert.equal(page.data.variantState.pirateBoardingVariant, true);
+for (const mode of ['classic', 'enhanced']) {
+  page.onPickPirates(tap({ mode }));
+  page.onStart();
+  const cfg = JSON.parse(decodeURIComponent(url.split('&cfg=')[1]));
+  assert.equal(cfg.rulesVersion, 2);
+  assert.equal(cfg.pirateBoardingVariant, mode === 'enhanced');
+  page.choosePreset(tap({ i: 1 }));
+  page.onLoad();
+  assert.equal(page.data.variantState.pirateBoardingVariant, cfg.pirateBoardingVariant);
+}
 console.log('开局预设、传参、自定义回匹配与变体记忆通过');

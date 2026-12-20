@@ -1,4 +1,6 @@
 const {PHASE:P}=require('../../engine/engine');
+const {PRICE_TRACK,LOAN,INSURANCE}=require('../../engine/rules-data');
+const top=PRICE_TRACK[PRICE_TRACK.length-1];
 const rules={
   [P.AUCTION]:'选择高于当前报价的金额再出价，或放弃本次竞标。胜者支付竞标款，担任港务长。',
   [P.HM_BUY_SHARE]:'选择一种仍有库存的股票并确认购买，或跳过。股票的最终价值取决于终局行情。',
@@ -12,14 +14,69 @@ const rules={
   [P.PRICE_UP]:'核对收入、赔付和涨价货物。结算净额不含本航程前期放置费用。',
   [P.GAME_OVER]:'最终名次按财富计算。现金不是全部财富，还要计入股票净值。'
 };
+function lessons(game){
+  return {
+    goal:`胜利条件：任一货价到${top}即终局，现金＋股票市值－未赎回张数×${LOAN.redeem}，最高者胜。`,
+    auction:'竞拍赢了才付款。港务长可买一股、选货、摆船，还能先放帮众。',
+    shares:'持股看涨价：货物到港，股价升一档。持两股就赚双份差价，不直接发现金。',
+    pass:game.config && game.config.passLocksWholeVoyage===false ? '放弃只跳过这次放置。' : '放弃放置后，本航程不能再放帮众。',
+    cargo:'货舱分摊：船到港且未被劫，利润按帮众数均分，占两席分两份。',
+    berth:'港口和船坞各按 A、B、C 顺序停船。只有选中的泊位停了船才有收入。',
+    insurance:`保险先收${INSURANCE.advance}，结算要付进坞船的修理费，可能倒贴。`,
+    thirteen:'越过13格才直接进港。正好停在13格，第2轮海盗可登船，第3轮可劫掠；末轮无海盗则进港。',
+    loan:`现金不足会自动抵押，每股借${LOAN.borrow}，赎回要${LOAN.redeem}；未赎回照算股价再扣${LOAN.redeem}。`,
+    price:`股价已到${PRICE_TRACK[PRICE_TRACK.length-2]}，再涨一档到${top}就结束，结算后比总财富。`
+  };
+}
+
 function teach(page,manual){
-  if (!page.game || page.dead || page.guideOpen || page.busy) return;
-  const phase=page.game.phase, text=rules[phase];
-  if (!text) return;
-  if (!manual && (!page.guided || page.data.online || !page.data.isMyTurn || page.seenGuide[phase])) return;
-  page.guideOpen=true;
-  if (!manual) page.seenGuide[phase]=true;
-  wx.showModal({title:page.data.stageTitle || '阶段规则',content:text,showCancel:!manual,cancelText:'结束教学',confirmText:'知道了',
-    success:r=>{if(!manual && r.cancel) page.guided=false;},complete:()=>{page.guideOpen=false;}});
+  if (!page.game || page.dead || page.busy || page.playingEvents || page.guideOpen) return;
+  const {game,data,seenGuide}=page;
+  const phase=game.phase, guided=page.guided && !data.online;
+  const tips=lessons(game);
+  if (manual){
+    const history=guided ? Object.keys(seenGuide).map(k=>tips[k] || rules[k]).filter(Boolean) : [];
+    page.guideOpen=true;
+    wx.showModal({title:data.stageTitle || '阶段规则',showCancel:guided,cancelText:'结束教学',confirmText:'知道了',
+      content:[rules[phase],...history.filter(t=>t!==rules[phase])].join('\n\n'),
+      success:r=>{
+        if (!guided || !r.cancel || page.dead) return;
+        page.guided=false;
+        if (page.practiceLog) page.practiceLog.guided=false;
+        page.setData({guideText:''},()=>page.fitBoard());
+      },complete:()=>{page.guideOpen=false;}});
+    return;
+  }
+  if (!guided) return;
+  const keys=['goal'];
+  if (data.isMyTurn){
+    if (phase===P.AUCTION) keys.push('auction');
+    else if (phase===P.PLACE){
+      keys.push('shares','pass');
+      const kind=data.placement && data.placement.spot.kind;
+      if (kind==='cargo' || kind==='insurance') keys.push(kind);
+      if (kind==='harbor' || kind==='dock') keys.push('berth');
+      if (kind==='pirate') keys.push('thirteen');
+    } else if (phase===P.HM_BUY_SHARE) keys.push('shares');
+    else if (phase===P.MOVE) keys.push('thirteen');
+    else if (rules[phase]) keys.push(phase);
+    if (data.payment && data.payment.count) keys.push('loan');
+  }
+  if ((game.vs && game.vs.ships || []).some(s=>s && s.pos===13)) keys.push('thirteen');
+  if (page.guideLoan) keys.push('loan');
+  page.guideLoan=false;
+  const prices=Object.values(game.prices || {});
+  if (prices.includes(PRICE_TRACK[PRICE_TRACK.length-2])) keys.push('price');
+  const fresh=[];
+  for (const key of keys){
+    if (seenGuide[key]) continue;
+    seenGuide[key]=true;
+    fresh.push(tips[key] || rules[key]);
+  }
+  const step=`${game.voyage}:${phase}`;
+  if (fresh.length || page.guideStep!==step){
+    page.guideStep=step;
+    page.setData({guideText:fresh.join(' ') || '点击回看本局教学'});
+  }
 }
 module.exports={teach,rules};

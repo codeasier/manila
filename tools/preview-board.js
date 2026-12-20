@@ -485,6 +485,39 @@ const rect = board.getBoundingClientRect();
 board.style.cssText = module.exports.cssVarString(rect.width, rect.height)
   .replace(/(-?[\\d.]+)rpx/g, (_, n) => n * ${WIDTH} / 750 + 'px');
 board.dataset.fitted = 'true';
+${version === 'independent' && scenario === 'place' ? `
+// 放置快照仅模拟触摸分发，选位不提交回合。
+(() => {
+  const module = {};
+  ${fs.readFileSync(path.join(ROOT, 'pages/game/board-touch.js'), 'utf8')}
+  const camera = board.querySelector('.camera');
+  camera.style.touchAction = 'none';
+  const wx = { createSelectorQuery: () => ({
+    in() { return this; },
+    selectAll(selector) { this.nodes = document.querySelectorAll(selector); return this; },
+    boundingClientRect(cb) { this.cb = cb; return this; },
+    exec() {
+      this.cb(Array.from(this.nodes, n => ({ ...n.getBoundingClientRect().toJSON(),
+        dataset: { ...n.dataset, legal: n.dataset.legal === 'true' } })));
+    }
+  }) };
+  const preview = {
+    ...module.exports, boardRect: rect, data: { isMyTurn: true, panelType: 'place' },
+    placementStep: () => ${JSON.stringify(page.placementStep())},
+    preferredPirate: () => ${!!page.preferredPirate()},
+    setData(patch) {
+      Object.assign(this.data, patch);
+      camera.style.transform = patch.cameraStyle.split(';')[0].replace('transform:', '');
+      camera.className = 'camera placing zoom-' + patch.boardZoom;
+    },
+    onSpotTap({ currentTarget: { dataset } }) {
+      board.dataset.hit = dataset.kind + (dataset.goods || dataset.key || '');
+    }
+  };
+  for (const event of ['start', 'move', 'end', 'cancel']) {
+    camera.addEventListener('touch' + event, e => preview[event + 'BoardTouch'](e));
+  }
+})();` : ''}
 </script>
 </body>
 </html>

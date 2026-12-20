@@ -1,8 +1,23 @@
 const assert=require('node:assert/strict'),R=require('../manila-independent/utils/resume'),E=require('../manila-independent/engine/engine'),AI=require('../manila-independent/engine/ai');
 let cache;
 global.wx={getStorageSync:()=>cache,setStorageSync:(k,v)=>cache=v,removeStorageSync:()=>cache=null};
-for(const playerCount of [3,4,5]){
- const log={init:{playerCount,seed:31},steps:[],draws:0},game=E.createGame(log.init),rng=R.random(log);
+for(const [playerCount,legacy] of [[3,true],[3,false],[4,false],[5,false]]){
+ const log={init:{playerCount,seed:31},steps:[],draws:0},rng=R.random(log);
+ const game=E.createGame({...log.init,firstBidder:2,config:{pirateBoardingVariant:false,rulesVersion:legacy?1:2}});
+ if(legacy){
+   log.init.firstBidder=2;
+   log.init.config={pirateBoardingVariant:false};
+   for(const seat of [2,0]){
+     const act={type:'PASS_AUCTION',seat};
+     assert(E.apply(game,act).ok);log.steps.push(act);
+   }
+   assert(game.phase!==E.PHASE.AUCTION);
+   assert.deepEqual(R.restore(log),game);
+ }
+ assert(R.save(log,game));
+ assert.equal(R.read().init.config.rulesVersion,legacy?1:2);
+ assert.equal(R.read().init.firstBidder,2);
+ assert.equal(R.read().init.config.pirateBoardingVariant,false);
  for(let i=0;i<1500 && game.phase!==E.PHASE.GAME_OVER;i++){
   if(game.phase===E.PHASE.PRICE_UP){E.nextVoyage(game);log.steps.push(null)}
   else {const act=AI.decide(game,E.currentSeat(game),'normal',rng);assert(E.apply(game,act).ok);log.steps.push(act)}
@@ -10,7 +25,12 @@ for(const playerCount of [3,4,5]){
   if(game.phase!==E.PHASE.GAME_OVER && i%10===0){const saved=R.read();assert.deepEqual(R.restore(saved),game);assert.equal(R.random(saved)(),R.random({...log})())}
  }
  assert.equal(game.phase,E.PHASE.GAME_OVER);assert.equal(R.read(),null);
- const result=require('../manila-independent/utils/review')(JSON.parse(JSON.stringify(log)));
+ const record=JSON.parse(JSON.stringify(log));
+ assert.equal(record.init.firstBidder,2);
+ assert.equal(record.init.config.rulesVersion,legacy?1:2);
+ assert.equal(record.init.config.pirateBoardingVariant,false);
+ if(legacy) delete record.init.config.rulesVersion;
+ const result=require('../manila-independent/utils/review')(record);
  assert.equal(result.frames.length,log.steps.length+1);
  assert.equal(result.starts.length,game.voyage);
  result.starts.forEach((i,n)=>assert.equal(result.frames[i].part,n+1));

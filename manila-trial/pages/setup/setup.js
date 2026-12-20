@@ -32,6 +32,7 @@ const COUNT_INFO = [
 
 /** 存疑点对应的引擎开关 */
 const VARIANT_INFO = [
+  { key: 'pirateBoardingVariant', defaultOn: true },
   {
     key: 'passLocksWholeVoyage',
     title: '放弃放置后整航程不能再放',
@@ -77,7 +78,7 @@ Page({
     level: 'normal',
     counts: COUNT_INFO,
     levels: LEVEL_INFO,
-    variants: VARIANT_INFO,
+    variants: VARIANT_INFO.filter(v => v.title),
     variantState: readVariants(),
     expanded: false, fields: practice.fields, prefs: practice.normalize()
   },
@@ -130,6 +131,11 @@ Page({
     this.updateConfig({ variantState });
   },
 
+  onPickPirates(e) {
+    const pirateBoardingVariant = e.currentTarget.dataset.mode === 'enhanced';
+    this.updateConfig({ variantState: { ...this.data.variantState, pirateBoardingVariant } });
+  },
+
   onGuideChange(e) { this.updateConfig({guided: !!e.detail.value}); },
 
   toggleAdvanced() { this.setData({expanded:!this.data.expanded}); },
@@ -160,6 +166,8 @@ Page({
 
     // 把开关转成引擎 config
     const config = {
+      rulesVersion: 2,
+      pirateBoardingVariant: variantState.pirateBoardingVariant,
       passLocksWholeVoyage: !!variantState.passLocksWholeVoyage,
       overflowToDock: !!variantState.overflowToDock,
       remainderTo: variantState.remainderTo ? 'bank' : 'harborMaster'

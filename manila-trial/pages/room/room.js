@@ -15,6 +15,7 @@ const { cloud, getSession, signInWithWechat } = require('../../utils/cloud');
 const store = require('../../utils/store');
 const P = require('../../utils/profile');
 const RC = require('../../utils/room-config');
+const { newRoomConfig, readRoomConfig } = require('./rules');
 
 /** 等待区轮询间隔（ms） */
 const POLL_MS = 2000;
@@ -43,6 +44,7 @@ Page({
     turnSeconds: RC.DEFAULT_TURN_SECONDS,
     turnAuto: true,
     announceShare: false,
+    pirateBoardingVariant: true,
     turnLabel: RC.label(RC.DEFAULT_TURN_SECONDS),
 
     // room：等待区
@@ -245,6 +247,10 @@ Page({
     this.setData({ announceShare: e.detail.value === true });
   },
 
+  onPickPirate(e) {
+    this.setData({ pirateBoardingVariant: e.currentTarget.dataset.mode === 'enhanced' });
+  },
+
   /** 我的显示名：优先用会话里的昵称，退回本地档案 */
   /**
    * 我的显示名：优先用本机资料里改过的昵称，其次微信会话昵称，最后兜底。
@@ -262,11 +268,10 @@ Page({
     if (this.data.busy) return;
     this.setData({ busy: true, error: '' });
     // 时限与托管都是房主在建房时定的，写进 rooms.config 后所有成员一致生效
-    const cfg = RC.normalize(this.data);
     const { data, error } = await Promise.resolve(cloud.database.rpc('room_create', {
       p_name: this.myName(),
       p_player_count: this.data.playerCount,
-      p_config: cfg.config
+      p_config: newRoomConfig(this.data)
     })).catch(error => ({ error }));
     this.setData({ busy: false });
     if (error) {
@@ -373,7 +378,7 @@ Page({
     if (ticket !== this.pollTicket) return;
     if (memberError || !Array.isArray(members) || !members.length) throw memberError || new Error('成员未同步');
     const list = members;
-    const roomCfg = RC.normalize(room.config);
+    const roomCfg = readRoomConfig(room.config);
     const me = this.data.user;
     const myUid = me ? me.id : '';
     const mine = list.find((m) => m.uid === myUid);
@@ -416,10 +421,11 @@ Page({
       status: room.status,
       playerCountInRoom: room.player_count,
       seed: room.seed || 0,
-      turnSeconds: roomCfg.seconds,
-      turnAuto: roomCfg.auto,
-      announceShare: roomCfg.config.announceShare,
-      turnLabel: RC.label(roomCfg.seconds),
+      turnSeconds: roomCfg.turnSeconds,
+      turnAuto: roomCfg.turnAuto,
+      announceShare: roomCfg.announceShare,
+      pirateBoardingVariant: roomCfg.pirateBoardingVariant,
+      turnLabel: RC.label(roomCfg.turnSeconds),
       reconnecting: false, retrying: false, slots,
       pendingNames: pending.map(s => `${s.number}号·${s.isMe ? '我' : s.name}`).join('、'),
       hostWait: this.hostDeadline ? Math.max(0, Math.ceil((this.hostDeadline - Date.now()) / 1000)) : -1,

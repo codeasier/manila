@@ -97,7 +97,7 @@ function bootGame(query) {
   // 拦截定时器，测试里手动推进 AI
   p._pending = [];
   p.timer = null;
-  p.onLoad(query || { n: '4', level: 'normal', seed: '7' });
+  p.onLoad({ firstBidder: '0', ...(query || { n: '4', level: 'normal', seed: '7' }) });
   return p;
 }
 
@@ -113,6 +113,27 @@ function flushAI(p, maxSteps) {
   }
   return steps;
 }
+
+test('普通局随机起拍并记入复现参数，教学本人起拍', () => {
+  const random = Math.random;
+  try {
+    Math.random = () => 0.99;
+    const query = { n: '3', seed: '7', firstBidder: undefined };
+    const p = bootGame(query);
+    p.onUnload();
+    assert.strictEqual(p.game.harborMaster, 2);
+    assert.strictEqual(p.practiceLog.init.firstBidder, 2);
+    assert.strictEqual(p.practiceLog.init.config.rulesVersion, 2);
+    assert.strictEqual(require('../manila-independent/utils/resume').restore(p.practiceLog).harborMaster, 2);
+    const guided = bootGame({ ...query, guide: '1' });
+    assert.strictEqual(guided.game.harborMaster, guided.me);
+    const replay = bootGame({ ...query, firstBidder: '1' });
+    replay.onUnload();
+    assert.strictEqual(replay.game.harborMaster, 1);
+  } finally {
+    Math.random = random;
+  }
+});
 
 test('页面能加载并完成首帧渲染', () => {
   const p = bootGame();

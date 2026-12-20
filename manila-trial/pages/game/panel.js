@@ -90,7 +90,7 @@ function stageInfo(g, step) {
     case E.PHASE.HM_LOAD_CARGO:
       return { title: `${roundLabel} · 港务长装货`, sub: '4 种货物选 3 种上船', live: true };
     case E.PHASE.HM_PLACE_SHIPS:
-      return { title: `${roundLabel} · 港务长摆船`, sub: `三个起点合计 ${R.SHIP.startSum}`, live: true };
+      return { title: `${roundLabel} · 港务长摆船`, sub: '调整三艘船的起点', live: true };
     case E.PHASE.PLACE:
       return {
         title: `${roundLabel} · 放置船位`,
@@ -243,8 +243,7 @@ function buildPanelRaw(state, ctx) {
         items: [1, 2, 5].map((dv) => ({
           k: 'bid',
           v: String(dv),
-          label: dv === 1 ? '最低价' : `最高 +${dv}`,
-          sub: `${a.currentBid + dv}₱`,
+          label: `+${dv}`,
           picked: enabled && dv === delta,
           disabled: !legal(dv)
         }))
@@ -263,10 +262,12 @@ function buildPanelRaw(state, ctx) {
     case E.PHASE.HM_BUY_SHARE: {
       if (!isMyTurn) return waiting('港务长正在决定是否买股票');
       p.panelType = 'buyShare';
-      p.phaseHint = `限购 1 张 · 可付上限 ${E.payable(g, me)}₱`;
+      const track = R.PRICE_TRACK;
+      p.phaseHint = `可付上限 ${E.payable(g, me)}₱ · 任一股价达 ${track[track.length - 1]}₱ 游戏结束`;
       const pick = String(picked(state, 'share', ''));
       const opts = R.GOODS_ORDER.map((k) => {
         const price = E.sharePrice(g, k);
+        const next = track[track.indexOf(g.prices[k]) + 1];
         const held = myShareCount(k);
         const disabled = !E.validate(g, { type: 'BUY_SHARE', seat: me, goods: k }).ok;
         return {
@@ -275,6 +276,7 @@ function buildPanelRaw(state, ctx) {
           label: R.GOODS[k].name,
           // 价格 · 市场剩余 · 我已持有（后者让玩家选股时不用关弹窗查资产）
           price,
+          detail: next === undefined ? '已封顶' : `股价 ${g.prices[k]}₱ · 下一档 ${next}₱`,
           sub: `${price}₱ · ${g.market[k] <= 0 ? '售罄' : disabled ? '额度不足' : `剩${g.market[k]}`} · 持${held}张`,
           picked: !disabled && k === pick,
           disabled,
@@ -282,7 +284,7 @@ function buildPanelRaw(state, ctx) {
           color: R.GOODS[k].ink
         };
       });
-      p.choiceGroups = [{ key: 'share', label: '买股票', color: '', items: opts }];
+      p.choiceGroups = [{ key: 'share', label: '限购 1 张', color: '', items: opts }];
       const chosen = opts.find((o) => o.picked && !o.disabled);
       if (chosen) p.payment = paymentPreview(g.players[me].cash, chosen.price, '购入后');
       p.secondary = { label: '不买', action: 'skipShare' };
@@ -300,13 +302,13 @@ function buildPanelRaw(state, ctx) {
       const pick = state.cargoPick || [];
       p.choiceGroups = [{
         key: 'cargo',
-        label: '装货',
+          label: '',
         color: '',
         items: R.GOODS_ORDER.map((k) => ({
           k: 'cargo',
           v: k,
-          label: R.GOODS[k].name,
-          sub: `利润 ${R.GOODS[k].profit}`,
+          label: `${R.GOODS[k].name} · 持${myShareCount(k)}张`,
+          sub: `利润 ${R.GOODS[k].profit}₱ · 股价 ${g.prices[k]}₱`,
           picked: pick.indexOf(k) >= 0,
           disabled: false,
           // chip 的强调线画在深色底上，肉豆蔻的黑色会看不见，所以用 ink
@@ -328,11 +330,11 @@ function buildPanelRaw(state, ctx) {
       p.panelType = 'placeShips';
       const starts = state.starts || [3, 3, 3];
       const lane = picked(state, 'lane', 0);
-      p.phaseHint = `每艘 ${R.SHIP.startMin}–${R.SHIP.startMax} 格，合计 ${R.SHIP.startSum} 格`;
+      p.phaseHint = `每艘起点 ${R.SHIP.startMin}–${R.SHIP.startMax} 格`;
       p.choiceGroups = [
         {
           key: 'lane',
-          label: '摆船',
+          label: '',
           color: '',
           items: [0, 1, 2].map((l) => {
             const ship = vs.ships[l];
@@ -343,7 +345,8 @@ function buildPanelRaw(state, ctx) {
             return {
               k: 'lane',
               v: String(l),
-              label: name,
+              label: ship ? `${name} · 持${myShareCount(ship.goods)}张` : name,
+              detail: `距港 ${R.SHIP.trackMax + 1 - starts[l]} 格`,
               // sub 放「起点 + 舱位占用」，摆船时不必关弹窗去看牌桌
               sub: `起点 ${starts[l]} · 舱 ${crew}/${cap}`,
               picked: l === lane,
@@ -365,7 +368,7 @@ function buildPanelRaw(state, ctx) {
       const sum = starts.reduce((a, b) => a + b, 0);
       p.primary = {
         label: '确认摆船',
-        sub: `合计 ${sum} / ${R.SHIP.startSum}`,
+        sub: sum === R.SHIP.startSum ? `合计 ${sum} 格` : `合计 ${sum} / ${R.SHIP.startSum}`,
         disabled: sum !== R.SHIP.startSum,
         gold: true,
         action: 'confirmStarts'
@@ -408,7 +411,7 @@ function buildPanelRaw(state, ctx) {
     case E.PHASE.PIRATE_BOARD: {
       if (!isMyTurn) return waiting('等待海盗决定是否登船');
       p.panelType = 'pirateBoard';
-      p.phaseHint = '选择要登上的船';
+      p.phaseHint = '免费登船，未被劫且进港才分成。留守则有机会掠夺第3轮掷骰后停在13格的船。';
       const pick = picked(state, 'board', '');
       const pickLane = pick === '' || pick === null || pick === undefined ? NaN : Number(pick);
       const opts = (vs.boardLanes || []).map((lane) => {
@@ -422,6 +425,7 @@ function buildPanelRaw(state, ctx) {
         const canEject = full && !!victims.length
           && E.validate(g, { type: 'PIRATE_BOARD', seat: me, lane, victimSlot: victims[0].slot }).ok;
         const ok = full ? canEject : E.validate(g, { type: 'PIRATE_BOARD', seat: me, lane }).ok;
+        const each = Math.floor(R.GOODS[ship.goods].profit / (ship.crew.length + (full ? 0 : 1)));
         const ejectKey = `eject${lane}`;
         const requested = picked(state, ejectKey, null);
         const target = victims.find((c) => c.slot === requested) || victims[0];
@@ -429,7 +433,7 @@ function buildPanelRaw(state, ctx) {
           k: 'board',
           v: String(lane),
           label: R.GOODS[ship.goods].name + '船',
-          sub: !full ? `舱位费 ${slots[free]}` : (canEject ? '已满 · 可挤掉一人' : '已满'),
+          sub: ok ? `${full ? '免费挤人' : '免费登船'} · 按当前人数每席可分 ${each}₱` : '已满',
           // ⚠️ picked() 已把 '0' 归一成数字 0，这里必须与数字比；原写法 String(lane) === pick 在 0 号航线上永远为假，
           // 选 0 号船后主按钮停在「不登船」、boardEject 为 null，点登船只会提交 PIRATE_SKIP（第二轮海盗踢人没反应）。
           picked: lane === pickLane,
@@ -450,6 +454,7 @@ function buildPanelRaw(state, ctx) {
       });
       p.choiceGroups = [{ key: 'board', label: '登船', color: '', items: opts }];
       const chosen = opts.find((o) => o.picked && !o.disabled);
+      if (chosen) p.secondary = { label: '留守', action: 'pirateSkip' };
       const available = opts.filter((o) => !o.disabled);
       const preview = chosen || (available.length === 1 && available[0]);
       if (preview && preview.eject) {
@@ -463,10 +468,9 @@ function buildPanelRaw(state, ctx) {
       }
       if (chosen && chosen.eject) {
         const victim = chosen.eject.find((x) => x.picked);
-        p.secondary = { label: '不登船', action: 'pirateSkip' };
         p.primary = {
           label: `挤掉 ${victim.label} 登船`,
-          sub: `${chosen.label} 已满 · 对方帮众归还`,
+          sub: `${chosen.label} · ${chosen.sub}`,
           disabled: false,
           gold: true,
           action: 'pirateBoard'
@@ -476,7 +480,7 @@ function buildPanelRaw(state, ctx) {
       }
       p.primary = chosen
         ? { label: `登上${chosen.label}`, sub: chosen.sub, disabled: false, gold: true, action: 'pirateBoard' }
-        : { label: '不登船', sub: '留在海盗船上', disabled: false, gold: false, action: 'pirateSkip' };
+        : { label: '不登船', sub: '留守，等待掠夺机会', disabled: false, gold: false, action: 'pirateSkip' };
       return p;
     }
 
@@ -486,20 +490,38 @@ function buildPanelRaw(state, ctx) {
       p.panelType = 'piratePlunder';
       const ship = vs.ships[lane];
       const goods = ship ? R.GOODS[ship.goods].name : '';
-      p.phaseHint = `被劫的 ${goods} 船算进港还是进船坞？`;
+      const pirates = [vs.pirateSeats.captain, vs.pirateSeats.mate].filter(s => s !== null);
+      const loot = Math.floor(R.GOODS[ship.goods].profit / pirates.length) * pirates.filter(s => s === me).length;
+      const count = (g.players[me].shares || []).filter(s => s.goods === ship.goods).length;
+      const price = g.prices[ship.goods];
+      const next = R.PRICE_TRACK[R.PRICE_TRACK.indexOf(price) + 1] || price;
+      // 引擎统一结算，此前已决定去向的船还没占泊位。
+      const prior = vs.plunderQueue.slice(0, vs.plunderPos);
+      function impact(harbor) {
+        const index = (harbor ? vs.harbor : vs.dock).length + prior.filter(l => vs.plunderDecisions[l] === harbor).length;
+        const key = 'ABC'[index];
+        const reward = R.BERTHS[key].reward;
+        const mine = (harbor ? vs.harborSlots : vs.dockSlots)[key] === me;
+        const parts = [harbor ? `股价${price}→${next}` : '股价不变'];
+        if (count) parts.push(`我${count}股+${harbor ? count * (next - price) : 0}`);
+        parts.push(`${mine ? '我的' : ''}${key}泊位${mine ? '+' + reward : ''}`);
+        if (!harbor && vs.insurer === me) parts.push(`我保险应赔${reward}`);
+        return parts.join(' · ');
+      }
+      p.phaseHint = `两种去向我都分得 ${loot}₱，船员无分成。`;
       const pick = picked(state, 'dest', 'harbor');
       p.choiceGroups = [{
         key: 'dest',
         label: `${goods}船去向`,
         color: ship ? R.GOODS[ship.goods].ink : '',
         items: [
-          { k: 'dest', v: 'harbor', label: '送进港', sub: '货物涨价', picked: pick === 'harbor', disabled: false },
-          { k: 'dest', v: 'dock', label: '送进船坞', sub: '不涨价', picked: pick === 'dock', disabled: false }
+          { k: 'dest', v: 'harbor', label: '送进港', sub: impact(true), picked: pick === 'harbor', disabled: false },
+          { k: 'dest', v: 'dock', label: '送进船坞', sub: impact(false), picked: pick === 'dock', disabled: false }
         ]
       }];
       p.primary = {
         label: pick === 'harbor' ? '送进港' : '送进船坞',
-        sub: '',
+        sub: impact(pick === 'harbor'),
         disabled: false,
         gold: true,
         action: 'plunderDecide'
@@ -513,6 +535,16 @@ function buildPanelRaw(state, ctx) {
       p.panelType = 'pilot';
       const max = cur.pilot === 'small' ? 1 : 2;
       const moves = state.pilotMoves || [];
+      const remaining = max - moves.reduce((sum, m) => sum + Math.abs(m.delta), 0);
+      const landing = (ship, delta) => {
+        const pos = ship.pos + delta;
+        return `${ship.pos}→${pos > 13 ? '进港' : pos}`;
+      };
+      const preview = moves.map(({ lane, delta }) => {
+        const ship = vs.ships[lane];
+        return R.GOODS[ship.goods].name + landing(ship, delta);
+      });
+      if (moves.some(m => vs.ships[m.lane].pos + m.delta === 13)) preview.push('13不触发海盗');
       p.pilotMax = max;
       p.phaseHint = cur.pilot === 'small'
         ? '小领航员：选 1 艘船前进或后退 1 格'
@@ -539,7 +571,7 @@ function buildPanelRaw(state, ctx) {
               v: String(l),
               label: R.GOODS[ship.goods].name,
               sub: got
-                ? `第 ${ship.pos} 格 · 已选 ${got.delta > 0 ? '+' : ''}${got.delta}`
+                ? landing(ship, got.delta)
                 : `第 ${ship.pos} 格`,
               picked: !!got,
               disabled: false,
@@ -563,7 +595,8 @@ function buildPanelRaw(state, ctx) {
       ];
       p.primary = {
         label: '确认领航',
-        sub: moves.length ? moves.map(m => `${m.lane+1}船${m.delta>0?'+':''}${m.delta}`).join(' ') : '点船选目标',
+        remaining,
+        sub: moves.length ? preview.join(' ') : '点船选落点，确认后移动',
         disabled: !moves.length,
         gold: true,
         action: 'pilotConfirm'

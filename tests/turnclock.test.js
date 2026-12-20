@@ -186,6 +186,7 @@ ok('render 真的把 turnClock 写进 data（模板引用了它）', () => {
   c.resetCamera = () => {};
   c.boardStyleFor = () => '';
   c.fitBoard = () => {};
+  c.logFields = pageObj.logFields;
   pageObj.render.call(c);
   assert.ok(c.data.turnClock, 'render 必须给 turnClock 赋值，否则模板里永远是空的');
   assert.ok(c.data.turnClock.text.length > 0, '轮到我时应有倒计时文案');

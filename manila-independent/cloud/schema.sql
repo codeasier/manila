@@ -76,6 +76,16 @@ CREATE POLICY room_actions_read ON public.room_actions
   FOR SELECT TO authenticated, anon USING (public.is_room_member(room_id));
 
 -- 6. 建房
+-- 新建和再来一局写入 v2；读取或启动无版本的旧房间时保留 v1。
+CREATE OR REPLACE FUNCTION public.room_rules_config(cfg jsonb, is_new boolean)
+RETURNS jsonb LANGUAGE sql IMMUTABLE AS $$
+  SELECT (CASE WHEN jsonb_typeof(cfg) = 'object' THEN cfg ELSE '{}'::jsonb END)
+    || jsonb_build_object(
+      'rulesVersion', CASE WHEN is_new OR cfg->'rulesVersion' = '2'::jsonb THEN 2 ELSE 1 END,
+      'pirateBoardingVariant', (cfg->'pirateBoardingVariant') IS DISTINCT FROM 'false'::jsonb
+    );
+$$;
+
 CREATE OR REPLACE FUNCTION public.room_create(p_name text, p_player_count integer, p_config jsonb DEFAULT '{}'::jsonb)
 RETURNS jsonb
 LANGUAGE plpgsql
@@ -103,7 +113,7 @@ BEGIN
     END IF;
   END LOOP;
   INSERT INTO public.rooms (code, host_id, player_count, config)
-  VALUES (v_code, v_uid, p_player_count, coalesce(p_config, '{}'::jsonb))
+  VALUES (v_code, v_uid, p_player_count, public.room_rules_config(p_config, true))
   RETURNING * INTO v_room;
   INSERT INTO public.room_members (room_id, uid, name)
   VALUES (v_room.id, v_uid, left(coalesce(p_name, '玩家'), 16));
@@ -217,7 +227,8 @@ BEGIN
   FROM members JOIN seats USING (n)
   WHERE m.id = members.id;
   v_seed := floor(random() * 2147483646)::integer + 1;
-  UPDATE public.rooms SET status = 'playing', seed = v_seed, started_at = now() WHERE id = p_room_id;
+  UPDATE public.rooms SET status = 'playing', seed = v_seed, started_at = now(),
+    config = public.room_rules_config(v_room.config, false) WHERE id = p_room_id;
   RETURN jsonb_build_object('status', 'playing', 'seed', v_seed);
 END
 $$;
@@ -409,7 +420,7 @@ BEGIN
     'playerCount', v_room.player_count,
     'humans', (SELECT count(*) FROM public.room_members WHERE room_id = p_room_id AND seat IS NOT NULL),
     'names', v_names,
-    'config', v_room.config,
+    'config', public.room_rules_config(v_room.config, false),
     'code', v_room.code,
     'actions', v_actions,
     -- 主动托管的座位（键为座位号）。客户端据此显示「托管中」角标，
@@ -668,7 +679,7 @@ BEGIN
     END IF;
   END LOOP;
   INSERT INTO public.rooms (code, host_id, player_count, config, rematch_of)
-  VALUES (v_code, v_uid, v_room.player_count, v_room.config, p_old)
+  VALUES (v_code, v_uid, v_room.player_count, public.room_rules_config(v_room.config, true), p_old)
   ON CONFLICT (rematch_of) DO NOTHING
   RETURNING id INTO v_new_id;
   IF v_new_id IS NULL THEN

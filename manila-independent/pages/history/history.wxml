@@ -84,6 +84,9 @@
             <view class="voy-row" wx:for="{{analysis.rows}}" wx:for-item="p" wx:key="seat"><text>{{p.name}}</text><text>{{p.cash}} ({{p.dc>0?'+':''}}{{p.dc}})</text><text>{{p.wealth}} ({{p.dw>0?'+':''}}{{p.dw}})</text></view>
             <!-- 关键事件导航位于棋盘下方 -->
           </view>
+          <picker range="{{parts}}" value="{{part-1}}" bindchange="jumpReplay">
+            <view class="result">第 {{part}} 航程日志 ▾ · 共 {{lines.length}} 条</view>
+          </picker>
           <view wx:for="{{lines}}" wx:for-item="line" wx:for-index="seq" wx:key="seq">{{seq+1}} · {{line}}</view>
         </block>
         <view class="result" wx:for="{{item.ranking}}" wx:for-item="player" wx:key="seat"><text>第 {{player.place}} 名　{{player.name}}</text><text>{{player.wealth}} ₱</text></view>

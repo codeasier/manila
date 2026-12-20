@@ -7,9 +7,25 @@ global.wx={showModal:o=>calls.push(o)};
 teach(p); assert.equal(calls.length,0);
 teach(p,true); assert.equal(calls.length,1); calls.pop().complete();
 p.data.online=false; p.busy=true; teach(p); assert.equal(calls.length,0);
-p.busy=false; teach(p); teach(p); assert.equal(calls.length,1);
-calls.pop().complete(); teach(p); assert.equal(calls.length,0);
-p.game.phase=P.PLACE; teach(p); const modal=calls.pop(); modal.success({cancel:true});modal.complete();
+const updates=[];
+p.setData=patch=>{updates.push(patch);Object.assign(p.data,patch);};
+p.busy=false; p.game.vs={ships:[null,null,null]};
+p.guided=false; teach(p); assert.equal(updates.length,0);
+p.guided=true; teach(p); teach(p);
+assert.equal(updates.length,1);
+assert.match(p.data.guideText,/^胜利条件.*现金.*股票.*最高者胜.*港务长.*买.*选货.*摆船.*先放/);
+p.data.payment={count:1}; teach(p); assert.match(p.data.guideText,/自动抵押.*12.*15/);
+p.game.phase=P.PLACE; teach(p); assert.match(p.data.guideText,/持股.*放弃.*本航程/);
+for(const [kind,text] of [['cargo',/均分/],['harbor',/泊位/],['insurance',/保险.*修理费/]]){
+  p.data.placement={spot:{kind}}; teach(p); assert.match(p.data.guideText,text);
+}
+const count=updates.length;
+p.data.placement={spot:{kind:'dock'}}; teach(p); assert.equal(updates.length,count);
+p.data.isMyTurn=false; p.game.vs.ships[0]={pos:13}; teach(p); assert.match(p.data.guideText,/13.*登船.*劫掠/);
+p.game.phase=P.PRICE_UP; p.game.prices={silk:20}; teach(p); assert.match(p.data.guideText,/20.*30/);
+assert.equal(calls.length,0);
+teach(p,true); const modal=calls.pop(); assert.match(modal.content,/胜利条件.*港务长.*保险.*13/s);
+modal.success({cancel:true});modal.complete(); assert(!p.guided && !p.data.guideText);
 p.game.phase=P.MOVE; teach(p); assert.equal(calls.length,0);
 assert.equal(Object.keys(rules).length,11);assert(!Object.values(rules).some(t=>/概率|预估|%/.test(t)));
 console.log('教学隔离、去重、取消和规则文案检查通过');

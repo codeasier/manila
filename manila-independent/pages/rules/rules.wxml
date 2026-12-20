@@ -51,7 +51,7 @@
             <text class="track__val">{{item}}</text>
           </view>
         </view>
-        <text class="note">成功到港的货物前进一档；任一种到达 30 时游戏结束。</text>
+        <text class="note">每次到港股价涨一档，包括被劫后送进港的船。任一股价达到 30 时游戏结束。</text>
       </view>
 
       <view class="section">
@@ -84,7 +84,7 @@
             <text class="td td--num td--strong">{{item.profit}}</text>
           </view>
         </view>
-        <text class="note">利润由同船全体帮众均分。必须选该货舱最便宜的空位。船未到港则无收入。</text>
+        <text class="note">选该船最便宜的空位。船到港且未被劫掠时，同船帮众均分利润。</text>
       </view>
 
       <view class="section">
@@ -118,7 +118,7 @@
             <text class="td td--num">{{item.cost}}</text>
           </view>
         </view>
-        <text class="note">先放的人任船长，优先行动。船长登船后，副手升任船长。</text>
+        <text class="note">先放船长，再放副手。船长先行动，登船后副手升任船长。经典海盗只能占空位；强化海盗满舱时可挤走普通帮众。</text>
       </view>
 
       <view class="section">
@@ -159,7 +159,7 @@
             <text class="insurance__val insurance__val--minus">每艘进坞船的修理费</text>
           </view>
         </view>
-        <text class="note">净收益：0 艘触礁 +10；1 艘进 A +4、进 B +2、进 C −5；2 艘及以上基本亏损。</text>
+        <text class="note">每艘进坞船都要付修理费。若船停在自己的船坞格，先领该格收益，再自付该格修理费。</text>
       </view>
 
       <view class="section">

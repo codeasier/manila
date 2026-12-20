@@ -105,7 +105,7 @@
         wx:for="{{cards}}"
         wx:key="key"
         class="card {{portMotion ? 'port-motion' : ''}} mode-{{item.key}} {{!recentRoom && !practiceSave && item.key === 'room' ? 'card--primary' : ''}}"
-        aria-role="button" aria-label="{{item.title}}"
+        aria-role="button" aria-label="{{item.title}}{{item.key === 'ai' ? '，选新手练习开启教学' : ''}}"
         data-key="{{item.key}}"
         bindtap="onCardTap"
         hover-class="card--hover"
@@ -119,6 +119,7 @@
         <image class="card__art" aria-hidden="true" src="{{item.icon}}" mode="aspectFit" />
         <view class="card__body">
           <text class="card__title">{{item.title}}</text>
+          <text wx:if="{{item.key === 'ai'}}" class="guide-entry">教学 · 选新手练习</text>
         </view>
       </view>
     </view>

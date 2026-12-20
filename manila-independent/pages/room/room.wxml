@@ -72,6 +72,11 @@
           <switch checked="{{announceShare}}" bindchange="onToggleShare" color="#d4af37" />
         </label>
         <text class="block__note">{{announceShare ? '向所有人播报购入的股票类型' : '其他人只知道港务长是否购入股票'}}</text>
+        <view class="turn-opts">
+          <view class="turn-opt {{!pirateBoardingVariant ? 'is-on' : ''}}" data-mode="classic" bindtap="onPickPirate">经典海盗</view>
+          <view class="turn-opt {{pirateBoardingVariant ? 'is-on' : ''}}" data-mode="enhanced" bindtap="onPickPirate">强化海盗</view>
+        </view>
+        <text class="block__note">{{pirateBoardingVariant ? '13 格的船全满时，可挤掉普通帮众登船' : '只能登上有空位的船'}}</text>
         <button class="btn-gold" disabled="{{busy}}" bindtap="onCreate">
           <text class="btn-gold__text">{{busy ? '创建中…' : '创建房间'}}</text>
         </button>
@@ -106,6 +111,7 @@
       </view>
         <text wx:if="{{slots.length}}" class="block__note">{{turnLabel}}{{turnSeconds ? (turnAuto ? ' · 超时 AI 代走' : ' · 超时仅提醒') : ''}}</text>
         <text class="block__note">开局随机分配号位 · {{announceShare ? '播报股票类型' : '仅播报是否购股'}}</text>
+        <text class="block__note">{{pirateBoardingVariant ? '强化海盗 · 全满可挤普通帮众' : '经典海盗 · 仅空位可登船'}}</text>
       <button wx:if="{{botsToFill > 0}}" class="invite" open-type="share">邀请微信好友</button>
     </view>
 

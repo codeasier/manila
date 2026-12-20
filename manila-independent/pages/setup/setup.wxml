@@ -57,9 +57,16 @@
     </view>
 
     <view class="block wood-card">
-      <view class="block__head" bindtap="toggleAdvanced"><text class="block__title">更多设置</text><text class="block__more">{{variantCount ? '变体 × ' + variantCount : '标准规则'}} · {{expanded ? '收起' : '展开'}}</text></view>
-      <text wx:if="{{!expanded && guided}}" class="block__note">新手教学已开启</text>
-      <text wx:if="{{!expanded}}" class="block__note">{{fields[0].labels[prefs[0]]}}{{prefs[0] ? ' · ' + (guided ? '仅提醒' : fields[1].labels[prefs[1]]) : ''}}</text>
+      <text class="block__title">海盗登船</text>
+      <view class="opts">
+        <view class="opt {{!variantState.pirateBoardingVariant ? 'is-on' : ''}}" data-mode="classic" bindtap="onPickPirates">经典海盗</view>
+        <view class="opt {{variantState.pirateBoardingVariant ? 'is-on' : ''}}" data-mode="enhanced" bindtap="onPickPirates">强化海盗</view>
+      </view>
+      <text class="selection">{{variantState.pirateBoardingVariant ? '满船也能登船，替换一名帮众' : '只可登上有空位的船'}}</text>
+    </view>
+    <view class="block wood-card">
+      <view class="block__head" bindtap="toggleAdvanced"><text class="block__title">更多设置</text><text class="block__more">{{expanded ? '收起' : '展开'}}</text></view>
+      <text wx:if="{{!expanded}}" class="block__note">{{guided ? '教学 · 你先出价' : '随机起拍'}} · {{fields[0].labels[prefs[0]]}}</text>
       <block wx:if="{{expanded}}">
         <label class="block__head guide"><text class="block__title">新手教学</text><switch checked="{{guided}}" color="#d4af37" bindchange="onGuideChange" /></label>
         <view wx:for="{{fields}}" wx:key="name" wx:for-item="field" wx:for-index="row" class="pref-row">
@@ -103,7 +110,7 @@
     <view class="footer__bg"></view>
     <view class="footer__inner">
       <view class="btn-gold" bindtap="onStart">
-        <text class="btn-gold__text">开始对局{{variantCount ? ' · 变体 × ' + variantCount : ''}}</text>
+        <text class="btn-gold__text">开始对局 · {{playerCount}}人 · {{variantState.pirateBoardingVariant ? '强化海盗' : '经典海盗'}}</text>
       </view>
     </view>
   </view>

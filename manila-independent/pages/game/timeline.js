@@ -309,6 +309,7 @@ function buildTimeline(opts) {
           }
           ripple(a.x, a.y, 'place');
           if (ev.cost > 0) float(a.x, a.y, `-${ev.cost}`, 'cost');
+          else if (s.kind === 'cargo' && ev.cost === 0) float(a.x, a.y, '免费');
           flashSeat(ev.seat);
         });
         at(t + T.drop, () => {

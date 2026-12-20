@@ -1,15 +1,27 @@
 const E = require('../../engine/engine');
 const R = require('../../engine/rules-data');
 
-// 只保留本人本航程的分类金额和公开涨价点，不保存动作、持股或其他座位余额。
+// 买入有底价，计分用牌面市价；抵押不移除市值。
+function assets(game, me) {
+  const p = game.players[me];
+  let market = 0, debt = 0;
+  for (const share of p.shares) {
+    market += game.prices[share.goods];
+    if (share.mortgaged) debt += R.LOAN.redeem;
+  }
+  return { market, debt, wealth: p.cash + market - debt };
+}
+
+// 只保存本人航前合计，不保留持股明细。
 function apply(page, act) {
   const { game, me } = page;
+  let book = page.voyageBook;
+  const opening = !book || book.me !== me || book.voyage !== game.voyage ? assets(game, me) : null;
   const before = game.players[me].cash;
   const result = E.apply(game, act);
   if (!result.ok) return result;
-  let book = page.voyageBook;
-  if (!book || book.voyage !== game.voyage) {
-    book = page.voyageBook = { voyage: game.voyage, me, before, totals: {}, rises: book ? book.rises : [] };
+  if (opening) {
+    book = page.voyageBook = { voyage: game.voyage, me, before, opening, totals: {}, rises: book && book.rises || [] };
   }
   const add = (label, amount) => {
     if (amount) book.totals[label] = (book.totals[label] || 0) + amount;
@@ -33,7 +45,8 @@ function apply(page, act) {
 
 // 续局时从原存档重建，不解析可能截断或含玩家昵称的文字日志。
 function restore(saved, me) {
-  const page = { game: E.createGame(saved.init), me };
+  if (!saved || !saved.init || !Array.isArray(saved.steps)) return null;
+  const page = { game: E.createGame(require('../../utils/reports').replayInit(saved.init)), me };
   for (const act of saved.steps) {
     if (act === null) E.nextVoyage(page.game);
     else if (act.type !== 'ARRIVE_ORDER' && !apply(page, act).ok) return null;
@@ -44,7 +57,7 @@ function restore(saved, me) {
 function build({ game, me, voyageBook }) {
   const d = game.vs.settle;
   if (!d || !Number.isInteger(me) || !game.players[me]) return null;
-  const book = voyageBook && voyageBook.me === me && voyageBook.voyage === game.voyage ? voyageBook : null;
+  const book = voyageBook && voyageBook.me === me && voyageBook.voyage === game.voyage && Number.isFinite(voyageBook.before) ? voyageBook : null;
   const lines = [], others = [];
   function row(seat, label, amount, target = '') {
     const mine = seat === me;
@@ -62,7 +75,7 @@ function build({ game, me, voyageBook }) {
   if (ins) row(ins.seat, '保险实付' + (ins.coveredByBank ? `（钱箱代付 ${ins.coveredByBank}）` : ''), -ins.paid, 'insurance');
   const after = game.players[me].cash;
   if (book) {
-    Object.keys(book.totals).forEach(label => row(me, label, book.totals[label]));
+    Object.keys(book.totals || {}).forEach(label => row(me, label, book.totals[label]));
     const rest = after - book.before - lines.reduce((sum, l) => sum + l.amount, 0);
     if (rest) row(me, '其他现金变动', rest);
   }
@@ -71,11 +84,24 @@ function build({ game, me, voyageBook }) {
     from: R.PRICE_TRACK[R.PRICE_TRACK.indexOf(price) - 1], price
   }));
   const tracks = Object.keys(game.prices).map(goods => {
-    const points = book ? book.rises.filter(p => p.goods === goods) : [];
+    const points = book && book.rises ? book.rises.filter(p => p.goods === goods) : [];
     const path = points.map(p => `第${p.voyage}航 ${p.price}`).join(' → ');
     return { name: R.GOODS[goods].name, path: path || `现价 ${game.prices[goods]}` };
   });
-  return { lines, others, ups, tracks, after, before: book ? book.before : null, balance: book ? after - book.before : null };
+  const end = assets(game, me), start = book && book.opening;
+  const known = start && [start.market, start.debt, start.wealth, end.wealth].every(Number.isFinite);
+  return { lines, others, ups, tracks, after, before: book ? book.before : null, balance: book ? after - book.before : null,
+    wealthBefore: known ? start.wealth : null, wealthAfter: end.wealth,
+    marketDelta: known ? end.market - start.market : null,
+    debtDelta: known ? end.debt - start.debt : null,
+    wealthDelta: known ? end.wealth - start.wealth : null };
 }
 
-module.exports = { apply, restore, build };
+function margin(ranking, mine) {
+  const rival = ranking.find(r => !r.isMe);
+  if (!rival || !Number.isFinite(rival.wealth) || !Number.isFinite(mine.wealth)) return '';
+  const gap = mine.wealth - rival.wealth;
+  return gap > 0 ? `领先第二名 ${gap} ₱` : gap < 0 ? `距冠军 ${-gap} ₱` : '并列第一 · 差额 0 ₱';
+}
+
+module.exports = { apply, restore, build, assets, margin };

@@ -1,19 +1,21 @@
 const E=require('../engine/engine');
 module.exports=function review(log){
-  const game=E.createGame(log.init), voyages=[];
-  // 每步取出新日志，避免长对局超过引擎的滚动上限。
+  const game=E.createGame(require('./reports').replayInit(log.init)), voyages=[];
+  // 单机复盘固定为本人 0 号座，帧说明与航程记录共用同一视角。
   const frames=[],starts=[],goods=require('../engine/rules-data').GOODS;
   function collect(){
     const v=game.vs,part=game.voyage;
     if(starts[part-1]==null) starts[part-1]=frames.length;
     const seats=values=>Object.values(values).map(x=>x==null?'–':x+1).join('/');
-    frames.push({part,note:game.log.map(x=>x.text).join(' · ') || '局面更新',
+    const rows=E.logFor(game,0);
+    game.log.length=0;
+    frames.push({part,note:rows.map(x=>x.text).join(' · ') || '局面更新',
       lanes:v.ships.map((s,i)=>({id:i+1,name:s?goods[s.goods].name:'待装货',
         pct:s?Math.min(100,100*s.pos/13):0,crew:s?s.crew.map(c=>c.seat+1).join('/'):'',
         label:!s?'—':s.arrived?'进港':s.docked?'进坞':s.pos+'格'})),
       slots:`港 ${seats(v.harborSlots)}  坞 ${seats(v.dockSlots)}  海盗 ${seats(v.pirateSeats)}\n领航 ${seats(v.pilotSeats)}  保险 ${seats([v.insurer])}  竞价 ${v.auction?v.auction.currentBid:'结束'}`,
       cash:game.players.map((p,i)=>`${i+1}号 ${p.cash}`).join(' · ')});
-    for(const row of game.log.splice(0)){
+    for(const row of rows){
       const i=Math.max(0,row.voyage-1);
       if(!voyages[i]) voyages[i]=[];
       voyages[i].push(row.text);

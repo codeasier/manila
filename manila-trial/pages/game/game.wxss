@@ -341,6 +341,24 @@
   transition: border-color 220ms ease, transform 220ms ease;
 }
 
+/* 座位行自身容纳热区，避免向上截获阶段卡点击。 */
+.stagecard, .seats .seat { min-height: 44px; }
+.seats .seat__cash { font-size: max(12px, 20rpx); }
+.stagecard .stagecard__t { font-size: max(12px, 25rpx); }
+.seat__hit {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  width: 44px;
+  height: 44px;
+}
+@media (min-width: 600px) {
+  .stagecard, .seats .seat { min-height: 58px; }
+  .seat__hit { width: 58px; height: 58px; }
+}
+
+.seat--open { z-index: 3; }
 .seat-tip {
   position: absolute;
   bottom: calc(100% + 10rpx);
@@ -352,12 +370,13 @@
   background: #133634;
   box-shadow: 0 4rpx 12rpx rgba(0,0,0,.4);
   color: #fff5dc;
-  font-size: 22rpx;
+  font-size: max(12px, 22rpx);
   line-height: 31rpx;
   white-space: nowrap;
 }
 .seat-tip__title { display: flex; color: #ffe298; font-weight: bold; }
 .seat-tip__name { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.seat-tip__title > text:last-child { flex-shrink: 0; }
 .seat-tip__arrow {
   position: absolute;
   bottom: 100%;
@@ -367,7 +386,7 @@
   border-top-color: #ffe298;
 }
 @media (max-width: 360px) {
-  .seat-tip { width: 600rpx; font-size: 25rpx; line-height: 34rpx; }
+  .seat-tip { width: 660rpx; font-size: 12px; line-height: 15px; }
 }
 
 .seat.is-turn {
@@ -384,8 +403,8 @@
 }
 
 @keyframes seatFlash {
-  0% { transform: scale(1.06); }
-  100% { transform: scale(1); }
+  0% { filter: brightness(1.3); }
+  100% { filter: brightness(1); }
 }
 
 .seat__lamp {
@@ -403,7 +422,7 @@
   overflow: hidden;
 }
 
-.captain-face { width:30rpx; height:30rpx; border-radius:50%; border:2rpx solid #ffe298; box-sizing:border-box; }
+.captain-face { width:100%; height:100%; border-radius:50%; box-sizing:border-box; }
 .mine-counts { color:#f7e4b9; font-size:20rpx; white-space:nowrap; margin-right:auto; }
 .seat__lamp-img {
   width: 26rpx;
@@ -418,8 +437,8 @@
 }
 
 .seat__name {
-  font-size: 18rpx;
-  line-height: 1.15;
+  font-size: max(12px, 20rpx);
+  line-height: 1;
   color: #fff3c4;
   text-shadow: 0 1rpx 2rpx rgba(0, 0, 0, 0.7);
   white-space: nowrap;
@@ -534,6 +553,12 @@
   background: radial-gradient(circle, #71482c 0%, #331e12 53%, #cb9748 56%, transparent 59%);
 }
 .recenter { position: absolute; right: 8px; bottom: 12px; z-index: 40; font-size: 24px; }
+.guide-strip {
+  box-sizing:border-box; flex:none; min-height:44px; padding:6rpx 16rpx;
+  font-size:24rpx; line-height:31rpx; color:#ffedbb; background:#123f43;
+  display:flex; align-items:center; text-align:left;
+}
+.game > .guide-strip { height:106rpx; }
 .rule-hint {
   position: absolute; top: 40%; left: 50%; transform: translateX(-50%);
   z-index: 200; pointer-events: none; max-width: 84vw; width: max-content;
@@ -2876,9 +2901,6 @@
     width: 22rpx;
     height: 26rpx;
   }
-  .seat__name {
-    font-size: 16rpx;
-  }
   .seat__cash {
     font-size: 18rpx;
   }
@@ -2917,6 +2939,18 @@
     width: 46rpx;
     height: 50rpx;
   }
+}
+
+/* 短手机：阶段卡用胶囊左侧的空位，行情在胶囊下单行排列。 */
+@media (max-height: 620px) and (max-width: 599px) {
+  .topbar { padding-top: var(--status-bar) !important; }
+  .topbar__inner { flex-direction: column; gap: 1px; padding-bottom: 1px; }
+  .stagecard { width: calc(100% - 110px); }
+  .stagecard .stagecard__s, .livepill__t { font-size: 11px; }
+  .market { flex: 0 0 17px; }
+  .mk { flex-direction: row; justify-content: space-evenly; padding: 0; gap: 0; }
+  .mk__bar, .mk__left { margin: 0; padding: 0 1px; height: 14px; }
+  .mk__bar-t, .mk__price, .mk__left { font-size: 11px; line-height: 1.1; }
 }
 
 /* 极矮屏：进一步压缩，并隐藏次要信息（英文副标题、卡牌数量角标）
@@ -2961,6 +2995,31 @@
   color: #06232a;
   background: var(--silver);
   font-weight: 700;
+}
+
+/* 保持原栏高度，徽章移至现金行，姓名独占右侧首行。 */
+.seats .seat {
+  box-sizing: border-box;
+  height: 55rpx;
+  padding: 0 3rpx;
+  gap: 3rpx;
+}
+.seat .seat__hm, .seat .seat__tag {
+  position: absolute;
+  top: auto;
+  bottom: 0;
+  right: 2rpx;
+  padding: 0 2rpx;
+  font-size: 17rpx;
+  line-height: 1;
+  height: 20rpx;
+  box-sizing: border-box;
+  border: 0;
+}
+@media (max-height: 760px) {
+  .game .seats { padding-bottom: 1rpx; }
+  .seats .seat { height: 53rpx; }
+  .seat__cash { line-height: 1; }
 }
 
 /* ============ 玩家操作播报：整屏 ============

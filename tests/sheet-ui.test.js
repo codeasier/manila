@@ -76,7 +76,7 @@ function boot(query) {
     Object.keys(patch).forEach((k) => { this.data[k] = patch[k]; });
     if (cb) cb();
   };
-  p.onLoad(query || { n: '4', level: 'normal', seed: '7', anim: '0' });
+  p.onLoad({ firstBidder: '0', ...(query || { n: '4', level: 'normal', seed: '7', anim: '0' }) });
   return p;
 }
 

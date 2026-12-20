@@ -38,6 +38,7 @@ Page({
     boardZoom: 'normal',
     placement: null,
     ruleHint: '',
+    guideText: '',
     statusBarHeight: 0,
     safeBottom: 0,
     // 顶部 HUD 的上内边距：状态栏与微信胶囊二者取大，保证右侧货物栏永不被胶囊遮挡
@@ -183,7 +184,7 @@ Page({
       }
     }
     this.guided = !online && query.guide === '1';
-    this.seenGuide = {};
+    this.seenGuide = (saved && saved.seenGuide) || {};
 
     const playerCount = Math.min(5, Math.max(3, parseInt(query.n, 10) || 4));
     const level = ['easy', 'normal', 'hard'].indexOf(query.level) >= 0 ? query.level : 'normal';
@@ -214,9 +215,17 @@ Page({
       }
     }
     // 联机时这里建的局只是占位（保证 render 不崩），服务端返回后会重建
-    if (!loading) this.game = E.createGame({ playerCount, seed, names, config });
+    const init = { playerCount, seed, names, config };
+    if (!online && !loading) {
+      init.config = { ...config, rulesVersion: 2 };
+      const seat = Number(query.firstBidder);
+      const replay = /^\d+$/.test(query.firstBidder) && seat < playerCount;
+      init.firstBidder = this.guided ? this.me : replay ? seat : Math.floor(Math.random() * playerCount);
+    }
+    if (!loading) this.game = E.createGame(init);
     if (!online) {
-      this.practiceLog = saved || {init:{playerCount,seed,names,config},level,guided:this.guided,steps:[],draws:0};
+      this.practiceLog = saved || {init,level,guided:this.guided,steps:[],draws:0};
+      if (this.guided) this.practiceLog.seenGuide = this.seenGuide;
       this.rng = resume.random(this.practiceLog);
       if (!loading) this.checkpoint();
     }
@@ -321,7 +330,7 @@ Page({
       playerCount: st.playerCount,
       seed: st.seed,
       names,
-      config: Object.assign({}, st.config, RC.normalize(st.config).config)
+      config: require('../room/rules').readRoomConfig(st.config)
     });
 
     // 房间级的每步时限与超时托管（建房时由房主选定，随 room_state 下发）。
@@ -979,19 +988,27 @@ Page({
       isMyTurn,
       busy: !!this.busy,
       canSkip: !!this.playingEvents,
-      latest: g.log.length ? g.log[g.log.length - 1].text : '',
-      log: g.log.slice(-40).reverse(),
+      latest: ctx.view.log.length ? ctx.view.log[ctx.view.log.length - 1].text : '',
+      ...this.logFields(ctx.view.log, this.data.showLog && this.data.logVoyage),
       // 左上角阶段卡 + 轮次过场里的倒计时徽标
       turnClock: this.buildTurnClock(turnSeat, isMyTurn)
     };
 
     Object.assign(patch, V.buildBoard(ctx));
+    if (patch.ranking) {
+      patch.ranking = patch.ranking.map(r => r.isMe ? r : {
+        seat: r.seat, rank: r.rank, name: r.name, color: r.color, wealth: r.wealth, isMe: false
+      });
+    }
     const result = patch.ranking && patch.ranking.find(r => r.isMe);
     patch.myResult = result ? {
       rank: result.rank, wealth: result.wealth,
+      margin: Ledger.margin(patch.ranking, result),
       tied: patch.ranking.some(r => !r.isMe && r.rank === result.rank)
     } : null;
     Object.assign(patch, V.buildMine(ctx));
+    patch.myAssets = Ledger.assets(g, me);
+    patch.myShares.forEach(s => { s.marketPrice = g.prices[s.goods]; });
     Object.assign(patch, P.buildPanel(this.data, ctx));
     if (!placing || this.busy || (this.data.placement && this.data.placement.step !== this.placementStep())) {
       patch.placement = null;
@@ -1010,7 +1027,7 @@ Page({
           const pos = ship.pos + delta;
           patch.pilotTargets.push({lane,delta,selected,x:L.laneCenterX(lane),
             y:pos > 13 ? L.cellY(13,'center') - (pos-13)*3.1 : L.cellY(pos,'center'),
-            label:(delta>0?'+':'')+delta+' · '+(pos>13?'港':pos)});
+            label:(delta>0?'+':'')+delta+'→'+(pos>13?'进港':pos)});
         }
       }
     }
@@ -1054,7 +1071,7 @@ Page({
     if (patch.boardStyle) this.setData(patch, () => this.fitBoard());
     else this.setData(patch);
     if (this.data.clockLimit) this.syncClock();
-    if (this.guided && isMyTurn && !this.busy) require('./guide').teach(this,false);
+    if (this.guided) require('./guide').teach(this,false);
   },
 
   openRules() { require('./guide').teach(this,true); },
@@ -1152,6 +1169,7 @@ Page({
       return false;
     }
 
+    if (this.guided && act.type !== 'MORTGAGE' && res.events.some(e => e.type === 'MORTGAGE' && e.seat === this.me)) this.guideLoan = true;
     if (this.practiceLog) this.checkpoint(act);
     if (manual) {
       this.misses = 0;
@@ -1636,6 +1654,11 @@ Page({
     this.commit({ type: 'PLACE', seat: this.me, spot: draft.spot });
   },
 
+  preferredPirate() {
+    const seats = this.data.pirate || [];
+    return seats.find(s => s.key === 'captain' && s.legal) || seats.find(s => s.key === 'mate' && s.legal);
+  },
+
   onSpotTap(e) {
     if (this.busy || this.blockBoardTap) return;
     if (this.data.isMyTurn && this.game.phase === E.PHASE.PILOT) {
@@ -1649,6 +1672,7 @@ Page({
     const ds = e.currentTarget.dataset;
     let spot;
     if (ds.kind === 'cargo') spot = { kind: 'cargo', goods: ds.goods };
+    else if (ds.kind === 'pirate') spot = { kind: 'pirate', key: (this.preferredPirate() || ds).key };
     else if (ds.kind === 'insurance') spot = { kind: 'insurance' };
     else spot = { kind: ds.kind, key: ds.key };
 
@@ -1675,6 +1699,10 @@ Page({
     const { fee, hint } = preview(this.game.players[this.me], this.game.vs, spot, cost);
     this.buzz('light');
     this.setData({ ruleHint: '', placement: { id, spot, name, fee, hint, step: this.placementStep() } });
+    if (this.guided) {
+      this.guideLoan = cost > this.game.players[this.me].cash && this.game.players[this.me].shares.some(s => !s.mortgaged);
+      require('./guide').teach(this,false);
+    }
   },
 
   onNextVoyage() {
@@ -1783,7 +1811,22 @@ Page({
   // 其它
   // -------------------------------------------------------------------------
 
+  logFields(rows, selected) {
+    const count = this.game.voyage;
+    const logVoyage = selected > 0 && selected <= count ? selected : count;
+    return {
+      logVoyage,
+      logParts: Array.from({ length: count }, (_, i) => `第 ${i + 1} 航程`),
+      log: rows.filter(row => row.voyage === logVoyage).reverse()
+    };
+  },
+
+  onLogVoyage(e) {
+    this.setData(this.logFields(E.logFor(this.game, this.me), Number(e.detail.value) + 1));
+  },
+
   onToggleLog() {
+    if (!this.data.showLog) this.setData(this.logFields(E.logFor(this.game, this.me)));
     this.toggleInfoPanel('showLog');
   },
 

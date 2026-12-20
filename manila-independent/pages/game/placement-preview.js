@@ -1,45 +1,62 @@
 const R = require('../../engine/rules-data');
 
 // 只预览已通过 validate 的位置。按 payCost 顺序计算，不展示抵押股种。
-function feeText(player, spot, cost, blind) {
+function feeText(player, cost, blind) {
   const { cash } = player;
-  if (spot.kind === 'insurance') {
-    const income = R.INSURANCE.advance;
-    return `预收 ${income} 比索 · 余额${cash + income}`;
+  if (blind) {
+    const rule = cash ? `最低舱付清余款${cash}` : '任意船免费上船';
+    return `盲乘客 · ${rule} · 余额0`;
   }
-  if (blind) return '盲乘客 · 免费上船 · 余额0';
   const count = Math.max(0, Math.ceil((cost - cash) / R.LOAN.borrow));
   const available = cash + count * R.LOAN.borrow;
   const loan = count ? `自动抵押${count}张 · ` : '';
   return `${loan}支付 ${cost} 比索 · 余额${available - cost}`;
 }
 
-function hintText(vs, spot, blind) {
+function signed(n) {
+  return n > 0 ? `+${n}` : String(n);
+}
+
+function insurancePreview(player, vs) {
+  const income = R.INSURANCE.advance;
+  const net = [income];
+  let own = '';
+  // 按足额赔付估算，已付的船坞占位费不重复扣除。
+  for (const key of ['A', 'B', 'C']) {
+    const mine = vs.dockSlots[key] === player.seat;
+    if (mine) own += key;
+    net.push(net[net.length - 1] - (mine ? 0 : R.BERTHS[key].reward));
+  }
+  return {
+    fee: `预收 ${income} 比索 · ${own ? `自占坞${own}抵赔 · ` : ''}余额${player.cash + income}`,
+    hint: `进坞0/1/2/3艘·足赔净${net.map(signed).join('/')}`
+  };
+}
+
+function hintText(vs, spot, paid) {
   switch (spot.kind) {
     case 'cargo': {
       const ship = vs.ships.find(s => s && s.goods === spot.goods);
       const n = ship.crew.length + 1;
       const each = Math.floor(R.GOODS[spot.goods].profit / n);
-      return `${blind ? '盲乘同分 · ' : ''}按${n}人算，安全到港每人分${each}，被劫无收益`;
+      return `按${n}人分，安全到港净${signed(each - paid)}，否则${signed(-paid)}`;
     }
     case 'dock':
     case 'harbor': {
       const berth = R.BERTHS[spot.key];
-      const where = spot.kind === 'dock' ? '进船坞' : '到港';
-      return `${berth.label}${where}得${berth.reward}，否则无收益`;
+      const where = spot.kind === 'dock' ? '进坞' : '到港';
+      return `${where}≥${berth.need}艘净${signed(berth.reward - paid)}，否则${signed(-paid)}`;
     }
     case 'pilot':
-      return spot.key === 'small' ? '末掷前：海上1艘±1格' : '末掷前：海上1艘±1或±2格，或2艘各±1格';
+      return spot.key === 'small' ? '末掷前：海上1艘±1格' : '末掷前：1艘±1或±2格，或2艘各±1格';
     case 'pirate':
-      return vs.movesDone < 2 ? '二掷停13可登船，留守可分末掷停13的货款' : '登船已结束，仅末掷停13可分赃';
-    case 'insurance': {
-      const { A, B, C } = R.BERTHS;
-      return `承担赔付：进坞1/2/3艘共赔${A.reward}/${A.reward + B.reward}/${A.reward + B.reward + C.reward}`;
-    }
+      return vs.movesDone < 2 ? '二掷停13可登船，留守末掷停13分赃' : '仅末掷停13可分赃';
   }
 }
 
 module.exports = function placementPreview(player, vs, spot, cost) {
-  const blind = spot.kind === 'cargo' && player.cash === 0 && !player.shares.some(s => !s.mortgaged);
-  return { fee: feeText(player, spot, cost, blind), hint: hintText(vs, spot, blind) };
+  if (spot.kind === 'insurance') return insurancePreview(player, vs);
+  // 有余款时，全场最低舱限制由 validate 保证。
+  const blind = spot.kind === 'cargo' && player.cash < cost && !player.shares.some(s => !s.mortgaged);
+  return { fee: feeText(player, cost, blind), hint: hintText(vs, spot, blind ? player.cash : cost) };
 };

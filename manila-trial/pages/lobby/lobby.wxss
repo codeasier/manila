@@ -369,6 +369,7 @@
 }
 /* 两个模式卡统一到同一材质，只用明度区分：好友约局稍亮（主推），单人练习稍沉 */
 .deck .mode-ai { background:var(--walnut); border-color:#d5d4cf; }
+.guide-entry { margin-top:4rpx; padding:3rpx 9rpx; border-radius:18rpx; background:#ffdf91; color:#432509; font-size:22rpx; font-weight:700; white-space:nowrap; }
 .deck .mode-room { background:var(--walnut); border-color:var(--gold-bright); }
 .deck .card__en {display:none;}
 .deck .mode-room .card__art,.deck .mode-ai .card__art {position:static;transform:none;height:43%;width:42%;margin:0;}

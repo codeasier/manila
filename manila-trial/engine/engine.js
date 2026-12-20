@@ -38,6 +38,8 @@ const PHASE = {
 
 /** 存疑点开关，默认取更严格/更保守的一侧 */
 const DEFAULT_CONFIG = {
+  // 新局默认使用修订规则；旧存档和旧房间重建时显式传入 1。
+  rulesVersion: 2,
   /** Q1：放弃放置后是否整个航程都不能再放 */
   passLocksWholeVoyage: true,
   /** Q2：海盗登船空出的海盗船位，后续放置轮能否再放人 */
@@ -255,9 +257,26 @@ function startVoyage(state) {
   pushLog(state, `—— 第 ${state.voyage} 航程 ——`);
 }
 
-function pushLog(state, text) {
-  state.log.push({ voyage: state.voyage, phase: state.phase, text });
-  if (state.log.length > 500) state.log.shift();
+function pushLog(state, text, loan) {
+  const row = { voyage: state.voyage, phase: state.phase, text };
+  if (loan) row.loan = loan;
+  state.log.push(row);
+}
+
+function logFor(state, seat) {
+  return state.log.map(({ voyage, phase, text, loan }) => {
+    if (loan) {
+      if (loan.seat === seat) text = text.replace(/ 股票，(借入|花费) (\d+)$/, ` ${R.GOODS[loan.goods].name} 股票，$1 $2`);
+    } else {
+      // 旧记录只有姓名，同名时无法确认归属，按公开信息展示。
+      const old = /^([\s\S]*) (抵押|赎回) \S+ (股票，(?:借入|花费) \d+)$/.exec(text);
+      if (old) {
+        const owners = state.players.filter(p => p.name === old[1]);
+        if (owners.length !== 1 || owners[0].seat !== seat) text = `${old[1]} ${old[2]} ${old[3]}`;
+      }
+    }
+    return { voyage, phase, text };
+  });
 }
 
 function pname(state, seat) {
@@ -271,6 +290,7 @@ function pname(state, seat) {
 /** 只暴露 seat 可见的信息：他人股票只给张数与抵押数 */
 function viewOf(state, seat) {
   const v = clone(state);
+  v.log = logFor(state, seat);
   v.players = state.players.map((p) => {
     const mine = p.seat === seat;
     return {
@@ -566,12 +586,18 @@ function validateSpot(state, action) {
         return fail(`必须选最便宜的空位（第 ${free + 1} 格）`);
       }
       const cost = slots[free];
-      // 盲乘客免费；否则「最便宜位也付不起」时仍可放，但须交出全部余款（见 payCost）
-      if (!blind && payable(state, action.seat) >= cost) return ok();
-      if (!blind) {
-        // 现金与可借额度合起来仍不足最便宜位：允许放置，支付时按盲乘客规则清零
-        if (p.cash > 0 || unmortgagedCount(p) > 0) return fail(`现金与可借额度不足（需要 ${cost}）`);
+      if (blind || payable(state, action.seat) >= cost) return ok();
+      if (state.config.rulesVersion === 1 || unmortgagedCount(p) > 0) {
+        return fail(`现金与可借额度不足（需要 ${cost}）`);
       }
+      // 余款不足时只能选全场最低价，允许并列。
+      const cheaper = vs.ships.some((other) => {
+        if (!isAtSea(other)) return false;
+        const prices = R.GOODS[other.goods].slots;
+        const index = cheapestFreeSlot(prices, other.crew);
+        return index >= 0 && prices[index] < cost;
+      });
+      if (cheaper) return fail('余款不足，只能选择在航船中最便宜的空舱');
       return ok();
     }
     case 'harbor':
@@ -587,6 +613,9 @@ function validateSpot(state, action) {
       if (spot.key !== 'captain' && spot.key !== 'mate') return fail('海盗席位不合法');
       if (vs.pirateSeats[spot.key] !== null) return fail('该海盗席位已被占');
       if (vs.pirateClosed && vs.pirateClosed[spot.key]) return fail('该海盗席位本航程已封闭');
+      if (spot.key === 'mate' && vs.pirateSeats.captain === null && state.config.rulesVersion !== 1) {
+        return fail('请先放置海盗船长，再选副手');
+      }
       const cost = R.PIRATE.slots.find((s) => s.key === spot.key).cost;
       if (payable(state, action.seat) < cost) return fail(`现金与可借额度不足（需要 ${cost}）`);
       return ok();
@@ -673,7 +702,7 @@ function mortgageOne(state, p, events, shareIndex) {
   p.cash += R.LOAN.borrow;
   state.bank -= R.LOAN.borrow;
   events.push({ type: 'MORTGAGE', seat: p.seat, goods: p.shares[idx].goods, amount: R.LOAN.borrow });
-  pushLog(state, `${p.name} 抵押 ${R.GOODS[p.shares[idx].goods].name} 股票，借入 ${R.LOAN.borrow}`);
+  pushLog(state, `${p.name} 抵押 股票，借入 ${R.LOAN.borrow}`, { seat: p.seat, goods: p.shares[idx].goods });
   return true;
 }
 
@@ -695,7 +724,6 @@ function payCost(state, p, cost, events) {
   state.bank += paid;
   p.cash = 0;
   events.push({ type: 'BLIND_PASSENGER', seat: p.seat, paid });
-  pushLog(state, `${p.name} 以盲乘客身份放置，交付全部余款 ${paid}`);
   return paid;
 }
 
@@ -793,20 +821,16 @@ const HANDLERS = {
       slot = cheapestFreeSlot(slots, ship.crew);
       lane = ship.lane;
       cost = slots[slot];
-      payCost(state, p, cost, events);
       ship.crew.push({ seat: action.seat, slot, isPirate: false });
     } else if (spot.kind === 'harbor' || spot.kind === 'dock') {
       cost = R.BERTHS[spot.key].cost;
-      payCost(state, p, cost, events);
       const list = spot.kind === 'harbor' ? vs.harborSlots : vs.dockSlots;
       list[spot.key] = action.seat;
     } else if (spot.kind === 'pirate') {
       cost = R.PIRATE.slots.find((s) => s.key === spot.key).cost;
-      payCost(state, p, cost, events);
       vs.pirateSeats[spot.key] = action.seat;
     } else if (spot.kind === 'pilot') {
       cost = R.PILOT[spot.key].cost;
-      payCost(state, p, cost, events);
       vs.pilotSeats[spot.key] = action.seat;
     } else if (spot.kind === 'insurance') {
       p.cash += R.INSURANCE.advance;
@@ -816,10 +840,13 @@ const HANDLERS = {
       pushLog(state, `${p.name} 担任保险代理，立即收入 ${R.INSURANCE.advance}`);
     }
 
+    const paid = payCost(state, p, cost, events);
     p.accomplices -= 1;
     const desc = describeSpot(spot);
-    events.push({ type: 'PLACE', seat: action.seat, spot: desc, cost, slot, lane });
-    pushLog(state, `${p.name} 放置帮众（${spotName(state, desc)}）${cost > 0 ? '，花费 ' + cost : ''}`);
+    events.push({ type: 'PLACE', seat: action.seat, spot: desc, cost: paid, listedCost: cost, slot, lane });
+    let payment = paid > 0 ? `，花费 ${paid}` : '';
+    if (paid < cost) payment = paid ? `，盲乘交付全部余款 ${paid}` : '，免费盲乘';
+    pushLog(state, `${p.name} 放置帮众（${spotName(state, desc)}）${payment}`);
     advancePlace(state, events);
   },
 
@@ -978,7 +1005,7 @@ const HANDLERS = {
     state.bank += R.LOAN.redeem;
     s.mortgaged = false;
     events.push({ type: 'REDEEM', seat: action.seat, goods: s.goods });
-    pushLog(state, `${p.name} 赎回 ${R.GOODS[s.goods].name} 股票，花费 ${R.LOAN.redeem}`);
+    pushLog(state, `${p.name} 赎回 股票，花费 ${R.LOAN.redeem}`, { seat: p.seat, goods: s.goods });
   }
 };
 
@@ -1037,7 +1064,8 @@ function advanceAuction(state, events) {
     return;
   }
 
-  if (activeCount === 1) {
+  // 仅旧规则允许无人出价时最后一人自动胜出。
+  if (activeCount === 1 && (a.highBidder === lastActive || state.config.rulesVersion === 1)) {
     const winner = lastActive;
     const price = a.highBidder === winner ? a.currentBid : 0;
     const p = state.players[winner];
@@ -1372,11 +1400,15 @@ function settle(state, events) {
   }
 
   // 6) 船坞结算：由保险代理支付，无保险代理则钱箱支付
-  //    保险代理先收自己的利润（上方已完成），再付修理费；不足可抵押，仍不足由钱箱代付
+  //    仅旧版先付后收；新版先领代理自己的船坞收益，修理费仍按全部进坞船只计算。
+  const insurerFirst = vs.insurer !== null && state.config.rulesVersion !== 1;
   if (vs.insurer !== null && vs.dock.length > 0) {
     const ins = state.players[vs.insurer];
     let total = 0;
-    for (let i = 0; i < vs.dock.length; i++) total += R.BERTHS[vs.dock[i].berth].reward;
+    for (const d of vs.dock) {
+      total += R.BERTHS[d.berth].reward;
+      if (insurerFirst && vs.dockSlots[d.berth] === vs.insurer) payDock(d, vs.insurer);
+    }
 
     ensureCash(state, ins, total, events);
     const paid = Math.min(ins.cash, total);
@@ -1388,10 +1420,13 @@ function settle(state, events) {
     pushLog(state, `保险代理 ${ins.name} 支付修理费 ${paid}（应付 ${total}）`);
   }
 
-  for (let i = 0; i < vs.dock.length; i++) {
-    const d = vs.dock[i];
+  for (const d of vs.dock) {
     const seat = vs.dockSlots[d.berth];
-    if (seat === null) continue;
+    if (seat === null || (insurerFirst && seat === vs.insurer)) continue;
+    payDock(d, seat);
+  }
+
+  function payDock(d, seat) {
     const amount = R.BERTHS[d.berth].reward;
     state.players[seat].cash += amount;
     state.bank -= amount;
@@ -1680,6 +1715,7 @@ module.exports = {
   DEFAULT_CONFIG,
   createGame,
   viewOf,
+  logFor,
   validate,
   apply,
   nextVoyage,

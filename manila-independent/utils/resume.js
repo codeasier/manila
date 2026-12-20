@@ -1,8 +1,11 @@
 const E=require('../engine/engine');
+const {replayInit,savedInit}=require('./reports');
 const key='practice.replay.v1';
 function read(){try{return JSON.parse(wx.getStorageSync(key)||'null');}catch(e){return null;}}
 function save(log,game){
   try{
+    // 终局战绩也会直接保存这份内存中的记录。
+    log.init=savedInit(log.init,game);
     if(game.phase===E.PHASE.GAME_OVER) wx.removeStorageSync(key);
     else wx.setStorageSync(key,JSON.stringify({...log,voyage:game.voyage,savedAt:Date.now()}));
     return true;
@@ -10,7 +13,7 @@ function save(log,game){
 }
 function restore(log){
   if(!log || !Array.isArray(log.steps)||![3,4,5].includes(log.init.playerCount)||!Number.isInteger(log.draws)||log.draws<0||log.draws>10000000) throw Error('存档异常');
-  const game=E.createGame(log.init);
+  const game=E.createGame(replayInit(log.init));
   for(const act of log.steps){
     if(act && act.type==='ARRIVE_ORDER') continue; // 旧存档：掷骰时已自动进港
     if(act===null && game.phase===E.PHASE.PRICE_UP) E.nextVoyage(game);
