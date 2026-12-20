@@ -56,7 +56,7 @@
       <view
         wx:for="{{seats}}" data-index="{{index}}" catchtap="showPlayer"
         aria-role="button" aria-label="{{item.name}}，查看玩家详情"
-        wx:key="seat"
+        wx:key="seat" id="player-{{item.seat}}"
         class="seat {{item.isTurn ? 'is-turn' : ''}} {{item.isMe ? 'is-me' : ''}} {{item.flash ? 'is-flash' : ''}} {{playerTip && playerTip.seat === item.seat ? 'seat--open' : ''}}"
         style="--s-mid: {{item.mid}}; --s-deep: {{item.deep}}; --s-bright: {{item.bright}};"
       >
@@ -73,6 +73,7 @@
         <text wx:elif="{{item.passed}}" class="seat__tag">弃</text>
         <text wx:elif="{{online && autoSeats[item.seat]}}" class="seat__tag seat__tag--auto">托</text>
         <view class="seat__hit"></view>
+        <view wx:if="{{bidBubble && bidBubble.seat === item.seat}}" class="bid-bubble" style="animation-duration:{{bidBubble.duration}}ms;">{{bidBubble.text}}</view>
         <block wx:if="{{playerTip && playerTip.seat === item.seat}}">
           <view class="seat-tip" catchtap="noop" style="left:{{playerTip.anchor}}%;transform:translateX(-{{playerTip.anchor}}%);">
             <view class="seat-tip__title">
@@ -87,6 +88,9 @@
     </view>
   </view>
 
+  <image wx:if="{{flight}}" class="meeple-flight" src="{{flight.src}}" mode="aspectFit"
+    style="left:{{flight.x}}px;top:{{flight.y}}px;--dx:{{flight.dx}}px;--dy:{{flight.dy}}px;animation-duration:{{flight.duration}}ms;" />
+
   <!-- ============ 牌桌 ============
        背景是 v2 手绘海港地图，三条 0–13 格航道已画在图上。
        图按宽度铺满、按「航道贴底」定位（CSS 的 top 偏移），
@@ -94,7 +98,7 @@
   <view wx:if="{{guideText}}" class="guide-strip" catchtap="openRules" aria-role="button">{{guideText}} · 回看 ›</view>
   <view class="board" style="{{boardStyle}}">
     <text wx:if="{{boardZoom === 'overview'}}" class="zoom-hint">全览 · 放大后可点选</text>
-    <view class="camera zoom-{{boardZoom}} {{panelType === 'place' && isMyTurn && !busy ? 'placing' : ''}}" style="{{cameraStyle}}"
+    <view class="camera zoom-{{boardZoom}} {{incoming ? 'landing' : ''}} {{panelType === 'place' && isMyTurn && !busy ? 'placing' : ''}}" style="{{cameraStyle}}"
       bindtouchstart="startBoardTouch" catchtouchmove="moveBoardTouch" bindtouchend="endBoardTouch" bindtouchcancel="cancelBoardTouch">
     <!-- .map 与背景图同尺寸（宽 100%、高 177.78vw），所有元素都相对它定位，
          这样「背景图内百分比」才能正确换算成屏幕位置。 -->
@@ -127,7 +131,7 @@
       data-legal="{{item.legal}}"
     >
       <image class="berth__img" src="{{item.plateSrc}}" mode="aspectFit" />
-      <image wx:if="{{item.seat !== null}}" class="berth__meeple" src="{{item.meepleSrc}}" mode="aspectFit" />
+      <image wx:if="{{item.seat !== null}}" class="berth__meeple {{incoming === 'harbor' + item.key ? 'incoming-piece' : ''}}" src="{{item.meepleSrc}}" mode="aspectFit" />
       <image wx:elif="{{item.legal}}" class="berth__meeple spot-preview" src="{{myMeepleSrc}}" mode="aspectFit" />
       <text wx:if="{{item.needsMortgage}}" class="spot-loan">押</text>
       <text wx:if="{{boardZoom === 'detail'}}" class="spot-info">付{{item.cost}} · 得{{item.reward}}</text>
@@ -142,7 +146,7 @@
       data-legal="{{item.legal}}"
     >
       <image class="berth__img" src="{{item.plateSrc}}" mode="aspectFit" />
-      <image wx:if="{{item.seat !== null}}" class="berth__meeple" src="{{item.meepleSrc}}" mode="aspectFit" />
+      <image wx:if="{{item.seat !== null}}" class="berth__meeple {{incoming === 'dock' + item.key ? 'incoming-piece' : ''}}" src="{{item.meepleSrc}}" mode="aspectFit" />
       <image wx:elif="{{item.legal}}" class="berth__meeple spot-preview" src="{{myMeepleSrc}}" mode="aspectFit" />
       <text wx:if="{{item.needsMortgage}}" class="spot-loan">押</text>
       <text wx:if="{{boardZoom === 'detail'}}" class="spot-info">付{{item.cost}} · 得{{item.reward}}</text>
@@ -156,7 +160,7 @@
       data-legal="{{insurance.legal}}"
     >
       <image class="sidecard__img" src="/assets/game/ui/panel_insurance.png" mode="aspectFit" />
-      <image wx:if="{{insurance.seat !== null}}" class="sidecard__meeple" src="{{insurance.meepleSrc}}" mode="aspectFit" />
+      <image wx:if="{{insurance.seat !== null}}" class="sidecard__meeple {{incoming === 'insurance' ? 'incoming-piece' : ''}}" src="{{insurance.meepleSrc}}" mode="aspectFit" />
       <image wx:elif="{{insurance.legal}}" class="sidecard__meeple spot-preview" src="{{myMeepleSrc}}" mode="aspectFit" />
       <text wx:if="{{boardZoom === 'detail'}}" class="spot-info">预收{{insurance.advance}} · 承赔</text>
       <text wx:if="{{insurance.legal && insurance.ev}}" class="ev ev--side {{insurance.evNeg ? 'ev--neg' : ''}}">{{insurance.ev}}</text>
@@ -174,7 +178,7 @@
         src="/assets/game/ui/panel_{{item.key === 'big' ? 'gold' : 'silver'}}_pilot.png"
         mode="aspectFit"
       />
-      <image wx:if="{{item.seat !== null}}" class="sidecard__meeple" src="{{item.meepleSrc}}" mode="aspectFit" />
+      <image wx:if="{{item.seat !== null}}" class="sidecard__meeple {{incoming === 'pilot' + item.key ? 'incoming-piece' : ''}}" src="{{item.meepleSrc}}" mode="aspectFit" />
       <image wx:elif="{{item.legal}}" class="sidecard__meeple spot-preview" src="{{myMeepleSrc}}" mode="aspectFit" />
       <text wx:if="{{item.needsMortgage}}" class="spot-loan">押</text>
       <text wx:if="{{boardZoom === 'detail'}}" class="spot-info">{{item.name}} · 付{{item.cost}}</text>
@@ -194,7 +198,7 @@
         <text class="pirate__name">{{item.key === 'captain' ? '船长' : '副手'}}</text>
       </view>
       <image class="pirate__img" src="/assets/game/ui/pirate.png" mode="aspectFit" />
-      <image wx:if="{{item.seat !== null}}" class="pirate__meeple" src="{{item.meepleSrc}}" mode="aspectFit" />
+      <image wx:if="{{item.seat !== null}}" class="pirate__meeple {{incoming === 'pirate' + item.key ? 'incoming-piece' : ''}}" src="{{item.meepleSrc}}" mode="aspectFit" />
       <view wx:else class="pirate__slot">
         <text wx:if="{{item.closed}}" class="pirate__cost pirate__cost--closed">✕</text>
         <text wx:else class="pirate__cost">{{item.cost}}</text>
@@ -243,7 +247,7 @@
               class="cslot {{slot.seat !== null ? 'is-taken' : ''}} {{slot.isNew ? 'is-drop' : ''}} {{slot.isPirate ? 'is-pirate' : ''}}"
               style="left: {{slot.hx}}%; top: {{slot.hy}}%; {{slot.seat !== null ? '--sc: ' + slot.color + ';' : ''}}"
             >
-              <view wx:if="{{slot.seat !== null}}" class="cslot__orb"></view>
+              <view wx:if="{{slot.seat !== null}}" class="cslot__orb {{incoming === 'cargo' + item.lane + '-' + slot.idx ? 'incoming-piece' : ''}}"></view>
               <text wx:else class="cslot__cost">{{slot.cost}}</text>
               <image wx:if="{{slot.seat === null && item.previewSlot === slot.idx}}" class="cslot__preview spot-preview" src="{{myMeepleSrc}}" mode="aspectFit" />
             </view>

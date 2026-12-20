@@ -221,6 +221,50 @@ function toTurn(seat) {
   return gg;
 }
 
+test('连续竞价气泡跟随行动座位，弃拍后清除', () => {
+  const disp = mkDisp();
+  const events = [{ type: 'BID', seat: 0, amount: 12 }, { type: 'PASS_AUCTION', seat: 2 }];
+  const plan = TL.buildTimeline({ game: g, disp, events });
+  const seen = [];
+  for (const step of plan.steps) {
+    step.fn();
+    if (disp.bidBubble) seen.push([disp.bidBubble.seat, disp.bidBubble.text]);
+  }
+  assert.deepStrictEqual(seen, [[0, '出价 12'], [2, '弃拍']]);
+  assert.strictEqual(disp.bidBubble, null);
+  assert.deepStrictEqual(disp.floats, []);
+});
+
+test('帮众从头像中心飞至指定货舱，落地后忽略迟到的测量结果', () => {
+  const disp = mkDisp();
+  const actor = Object.create(page);
+  actor.disp = disp;
+  actor.data = {};
+  const callbacks = {};
+  wx.createSelectorQuery = () => ({
+    in() { return this; },
+    select(key) { return { boundingClientRect(fn) { callbacks[key] = fn; } }; },
+    exec() {}
+  });
+  try {
+    const events = [{ type: 'PLACE', seat: 2, spot: { kind: 'cargo', goods: 'jade' }, lane: 0, slot: 2, cost: 3 }];
+    const plan = TL.buildTimeline({ game: g, disp, events, launch: actor.launchMeeple.bind(actor) });
+    assert.strictEqual(disp.incoming, 'cargo0-2');
+    plan.steps.filter(s => !s.t).forEach(s => s.fn());
+    callbacks['#player-2 .seat__lamp']({ left: 110, top: 60, width: 20, height: 20 });
+    const measure = () => callbacks['.incoming-piece']({ left: 35, top: 315, width: 10, height: 10 });
+    measure();
+    const { x, y, dx, dy } = disp.flight;
+    assert.deepStrictEqual([x, y, dx, dy], [120, 70, -80, 250]);
+    assert.strictEqual(disp.floats.length, 0);
+    plan.steps.filter(s => s.t).forEach(s => s.fn());
+    measure();
+    assert.strictEqual(disp.flight, null);
+    assert.strictEqual(disp.incoming, '');
+    assert.strictEqual(disp.floats[0].text, '-3');
+  } finally { delete wx.createSelectorQuery; }
+});
+
 test('其他玩家不打过场', () => {
   const gg = toTurn(1);
   assert.strictEqual(E.currentSeat(gg), 1, '应是 1 号的回合');

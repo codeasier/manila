@@ -235,19 +235,16 @@ function buildTimeline(opts) {
     if (eventBanner(steps, disp, game, t, ev, opts.me)) bannerEnd = t + T.banner;
     switch (ev.type) {
       // ---------------- 拍卖 ----------------
-      case 'BID': {
-        at(t, () => {
-          float(50, 30, `${name(ev.seat)} 出价 ${ev.amount}`, 'bid');
-        });
-        t += T.gap;
-        break;
-      }
-
+      case 'BID':
       case 'PASS_AUCTION': {
+        const bid = ev.type === 'BID';
+        const duration = bid ? 900 : 700;
         at(t, () => {
-          float(50, 30, `${name(ev.seat)} 放弃出价`, 'pass');
+          disp.bidBubble = { seat: ev.seat, text: bid ? `出价 ${ev.amount}` : '弃拍',
+            duration: duration / (opts.rate || 1) };
         });
-        t += T.gap * 0.6;
+        t += duration;
+        at(t, () => { disp.bidBubble = null; });
         break;
       }
 
@@ -303,8 +300,16 @@ function buildTimeline(opts) {
       case 'PLACE': {
         const s = ev.spot;
         const a = L.anchorOf(s, ev.lane);
+        if (opts.launch) {
+          // 引擎已经落子，首帧先隐藏终点，保留布局供页面测量。
+          disp.incoming = s.kind === 'cargo' ? `cargo${ev.lane}-${ev.slot}` : s.kind + (s.key || '');
+          at(t, () => opts.launch(ev.seat, T.drop / (opts.rate || 1)));
+          t += T.drop;
+        }
         at(t, () => {
-          if (s.kind === 'cargo' && ev.lane !== null && ev.slot !== null) {
+          disp.incoming = '';
+          disp.flight = null;
+          if (!opts.launch && s.kind === 'cargo' && ev.lane !== null && ev.slot !== null) {
             disp.newSlots[ev.lane + ':' + ev.slot] = true;
           }
           ripple(a.x, a.y, 'place');

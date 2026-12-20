@@ -559,7 +559,7 @@ Page({
         if (!res.ok) return;
         applied += 1;
         const important = TL.willAnnounce(res.events, this.game);
-        const animate = this.animOn && (important || res.events.some(e => ['ROLL','PLACE'].includes(e.type)));
+        const animate = this.animOn && (important || res.events.some(e => ['BID','PASS_AUCTION','ROLL','PLACE'].includes(e.type)));
         if (!restoring && !animate) this.quickSound(res.events);
         if (restoring) return;
         if (animate) animation = {events:res.events, phase};
@@ -988,6 +988,9 @@ Page({
       isMyTurn,
       busy: !!this.busy,
       canSkip: !!this.playingEvents,
+      bidBubble: this.disp.bidBubble || null,
+      incoming: this.disp.incoming || '',
+      flight: this.disp.flight || null,
       latest: ctx.view.log.length ? ctx.view.log[ctx.view.log.length - 1].text : '',
       ...this.logFields(ctx.view.log, this.data.showLog && this.data.logVoyage),
       // 左上角阶段卡 + 轮次过场里的倒计时徽标
@@ -1361,9 +1364,29 @@ Page({
     if (event) this.audio.cue(event.type);
   },
 
+  launchMeeple(seat, duration) {
+    const d = this.disp;
+    const end = Date.now() + duration;
+    const query = wx.createSelectorQuery().in(this);
+    let from;
+    query.select(`#player-${seat} .seat__lamp`).boundingClientRect(rect => { from = rect; });
+    query.select('.incoming-piece').boundingClientRect(to => {
+      const remaining = end - Date.now();
+      if (this.dead || this.disp !== d || !d.incoming || remaining <= 0 || !from || !to) return;
+      const x = from.left + from.width / 2;
+      const y = from.top + from.height / 2;
+      d.flight = { src: V.meepleSrc(seat), x, y, duration: remaining,
+        dx: to.left + to.width / 2 - x, dy: to.top + to.height / 2 - y };
+      this.setData({ flight: d.flight });
+    });
+    query.exec();
+  },
+
   playEvents(events, phaseBefore) {
     const d = this.disp;
     const plan = TL.buildTimeline({
+      rate: this.playRate,
+      launch: !this.data.reducedMotion && wx.createSelectorQuery ? (seat, ms) => this.launchMeeple(seat, ms) : null,
       cues: require('../../utils/port-audio').cues,
       cue: type => { if (this.audio) this.audio.cue(type); },
       events,
