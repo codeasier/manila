@@ -15,7 +15,7 @@ vs.boardQueue = [{ seat: me, pirate: 'captain' }];
 vs.boardLanes = [0, 1, 2];
 const board = panel({ board: '0' });
 check(board.primary.action === 'pirateBoard' && /免费.*15₱/.test(board.primary.sub), '免费加入后两人分丝绸');
-check(board.secondary.action === 'pirateSkip' && /未被劫.*进港.*留守.*13/.test(board.phaseHint), '分成条件与留守机会');
+check(board.secondary.action === 'pirateSkip' && /未被劫.*进港.*\n留守.*13/.test(board.phaseHint), '分成条件与留守机会');
 
 game.phase = E.PHASE.PIRATE_PLUNDER;
 game.players[me].shares = [{ goods: 'jade' }, { goods: 'jade', mortgaged: true }];

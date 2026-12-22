@@ -178,6 +178,7 @@
   display: flex;
   align-items: baseline;
 }
+.review-toggle { min-height: 44px; align-items: center; color: #ffdb91; }
 
 .record__wealth-num {
   font-size: 34rpx;

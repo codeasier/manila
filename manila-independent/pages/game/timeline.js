@@ -84,9 +84,9 @@ function laneGoods(game, lane) {
 function describe(ev, game, me) {
   if (!ev || PRIVATE_TYPES.indexOf(ev.type) >= 0) return null;
   if (roomShare(ev, game)) {
-    if (ev.type === 'SKIP_SHARE') return { title: '港务长未购入股票' };
+    if (ev.type === 'SKIP_SHARE') return { title: '港务长未购股' };
     const show = game.config.announceShare || ev.seat === me;
-    return { title: '港务长已购入股票', detail: show ? goodsText(ev.goods) : '' };
+    return { title: '港务长已购股', detail: show ? goodsText(ev.goods) : '' };
   }
   const lane = (n) => laneGoods(game, n);
   switch (ev.type) {
@@ -154,9 +154,9 @@ const LANE_X = [L.laneCenterX(0), L.laneCenterX(1), L.laneCenterX(2)];
 /** 阶段横幅：只在阶段真正切换时出现，避免每次行动都刷一条横幅打断视线 */
 const BANNER_PHASES = {
   AUCTION: '竞标港务长',
-  PLACE: '放置手下',
+  PLACE: '放置帮众',
   PIRATE_BOARD: '海盗登船',
-  PILOT: '领航员领航',
+  PILOT: '领航',
   PIRATE_PLUNDER: '海盗劫掠',
   PRICE_UP: '航程结算',
   GAME_OVER: '游戏结束'
@@ -274,7 +274,7 @@ function buildTimeline(opts) {
 
       case 'SKIP_SHARE': {
         at(t, () => {
-          if (!roomShare(ev, game)) float(50, 30, '港务长不买股票', 'pass');
+          if (!roomShare(ev, game)) float(50, 30, '港务长未购股', 'pass');
         });
         t += T.gap;
         break;

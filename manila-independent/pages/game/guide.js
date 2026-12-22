@@ -3,7 +3,7 @@ const {PRICE_TRACK,LOAN,INSURANCE}=require('../../engine/rules-data');
 const top=PRICE_TRACK[PRICE_TRACK.length-1];
 const rules={
   [P.AUCTION]:'选择高于当前报价的金额再出价，或放弃本次竞标。胜者支付竞标款，担任港务长。',
-  [P.HM_BUY_SHARE]:'选择一种仍有库存的股票并确认购买，或跳过。股票的最终价值取决于终局行情。',
+  [P.HM_BUY_SHARE]:`购股限 1 张，也可跳过。任一股价达 ${top}₱ 游戏结束，股票按终局行情计值。`,
   [P.HM_LOAD_CARGO]:'从四种货物中选出三种，再确认装船。未装船的货物本航程无法随船到港。',
   [P.HM_PLACE_SHIPS]:'调整三艘船的起点，直到合计符合页面要求，再确认。船头所指就是当前格。',
   [P.PLACE]:'点击高亮位置放置一名帮众。货舱按到港结果分账，港口和船坞按实际停靠结算。选择保险还可能承担赔付。',
@@ -76,7 +76,7 @@ function teach(page,manual){
   const step=`${game.voyage}:${phase}`;
   if (fresh.length || page.guideStep!==step){
     page.guideStep=step;
-    page.setData({guideText:fresh.join(' ') || '点击回看本局教学'});
+    page.setData({guideText:fresh.length ? fresh.join(' ') + ' · 回看' : '回看教学'});
   }
 }
 module.exports={teach,rules};

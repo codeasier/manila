@@ -32,21 +32,18 @@
         <view class="item">
           <view class="item__main">
             <text class="item__label">音效</text>
-            <text class="item__desc">放置帮众、掷骰与结算提示音</text>
           </view>
           <switch class="item__switch" checked="{{settings.sound}}" data-key="sound" bindchange="onToggle" color="#f7b334" />
         </view>
         <view class="item">
           <view class="item__main">
             <text class="item__label">背景音乐</text>
-            <text class="item__desc">对局中的环境音乐</text>
           </view>
           <switch class="item__switch" checked="{{settings.music}}" data-key="music" bindchange="onToggle" color="#f7b334" />
         </view>
         <view class="item">
           <view class="item__main">
             <text class="item__label">震动反馈</text>
-            <text class="item__desc">关键操作时轻微震动</text>
           </view>
           <switch class="item__switch" checked="{{settings.vibrate}}" data-key="vibrate" bindchange="onToggle" color="#f7b334" />
         </view>
@@ -60,7 +57,6 @@
         <view class="item">
           <view class="item__main">
             <text class="item__label">自动进入下一航程</text>
-            <text class="item__desc">结算后不停顿直接继续</text>
           </view>
           <switch class="item__switch" checked="{{settings.autoNextRound}}" data-key="autoNextRound" bindchange="onToggle" color="#f7b334" />
         </view>

@@ -10,24 +10,24 @@ const LEVEL_INFO = [
   {
     key: 'easy',
     name: '新手',
-    desc: '出价保守、偶尔乱放，适合熟悉规则'
+    desc: '适合入门'
   },
   {
     key: 'normal',
     name: '普通',
-    desc: '按期望值选点位，会和你抢高价值位置'
+    desc: '按预期收益选位'
   },
   {
     key: 'hard',
     name: '困难',
-    desc: '每一步都推演放与不放的收益差，出价精准'
+    desc: '推演收益，精准出价'
   }
 ];
 
 const COUNT_INFO = [
-  { n: 3, desc: '每人 4 个帮众，先连放 2 轮再移船' },
+  { n: 3, desc: '每人 4 名帮众' },
   { n: 4, desc: '标准规则：3 轮放置 + 3 轮移动' },
-  { n: 5, desc: '人更多，位置抢得更凶' }
+  { n: 5, desc: '' }
 ];
 
 /** 存疑点对应的引擎开关 */
@@ -114,6 +114,10 @@ Page({
     const pages = getCurrentPages();
     if (pages.length > 1) wx.navigateBack();
     else wx.switchTab({ url: '/pages/lobby/lobby' });
+  },
+
+  explainThreePlayers() {
+    wx.showModal({ title: '三人局', content: '每人 4 名帮众，先连放 2 轮再移船。全程共 4 轮放置、3 轮移船。', showCancel: false });
   },
 
   onPickCount(e) {

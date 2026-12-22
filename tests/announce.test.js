@@ -102,11 +102,11 @@ test('好友房购股：普通与精简横幅、飘字、日志遵守房间开�
           step.fn();
           shown += JSON.stringify([disp.banner, disp.floats]);
         }
-        assert.ok(shown.includes('已购入股票'));
+        assert.ok(shown.includes('已购股'));
         assert.strictEqual(shown.includes('丝绸'), announceShare || me === 2);
       }
     }
-    assert.equal(TL.describe({ type: 'SKIP_SHARE', seat: 2 }, game, 0).title, '港务长未购入股票');
+    assert.equal(TL.describe({ type: 'SKIP_SHARE', seat: 2 }, game, 0).title, '港务长未购股');
   }
 });
 

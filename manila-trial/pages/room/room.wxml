@@ -64,14 +64,14 @@
           >{{item.label}}</view>
         </view>
         <label wx:if="{{turnSeconds}}" class="fill-policy">
-          <text>超时由 AI 代走一步</text>
+          <text>超时 AI 代走一步</text>
           <switch checked="{{turnAuto}}" bindchange="onToggleTurnAuto" color="#d4af37" />
         </label>
         <label class="fill-policy">
-          <text>购入股票播报</text>
+          <text>公开购股类型</text>
           <switch checked="{{announceShare}}" bindchange="onToggleShare" color="#d4af37" />
         </label>
-        <text class="block__note">{{announceShare ? '向所有人播报购入的股票类型' : '其他人只知道港务长是否购入股票'}}</text>
+        <text class="block__note">{{announceShare ? '向所有人播报购入的股票类型' : '关闭时仅播报是否购股'}}</text>
         <view class="turn-opts">
           <view class="turn-opt {{!pirateBoardingVariant ? 'is-on' : ''}}" data-mode="classic" bindtap="onPickPirate">经典海盗</view>
           <view class="turn-opt {{pirateBoardingVariant ? 'is-on' : ''}}" data-mode="enhanced" bindtap="onPickPirate">强化海盗</view>
@@ -110,17 +110,17 @@
         <text class="code__hint">复制</text>
       </view>
         <text wx:if="{{slots.length}}" class="block__note">{{turnLabel}}{{turnSeconds ? (turnAuto ? ' · 超时 AI 代走' : ' · 超时仅提醒') : ''}}</text>
-        <text class="block__note">开局随机分配号位 · {{announceShare ? '播报股票类型' : '仅播报是否购股'}}</text>
+        <text class="block__note">开局随机分座 · {{announceShare ? '播报股票类型' : '仅播报是否购股'}}</text>
         <text class="block__note">{{pirateBoardingVariant ? '强化海盗 · 全满可挤普通帮众' : '经典海盗 · 仅空位可登船'}}</text>
       <button wx:if="{{botsToFill > 0}}" class="invite" open-type="share">邀请微信好友</button>
     </view>
 
     <view class="block wood-card">
       <view class="roster-title">
-        <text class="block__title">已入座 {{slots.length ? members.length : '—'}} / {{playerCountInRoom}} 人</text>
-        <text>{{reconnecting ? '同步中断' : (slots.length ? '已同步' : '同步中…')}}</text>
+        <text class="block__title">{{slots.length ? members.length : '—'}} / {{playerCountInRoom}} 人</text>
+        <text wx:if="{{reconnecting || !slots.length}}">{{reconnecting ? '同步中断' : '同步中…'}}</text>
       </view>
-      <view wx:if="{{!isHost && hostWait >= 0}}" class="block__note">房主暂离 · {{hostWait > 0 ? '约 ' + hostWait + ' 秒后自动交接给在线且已准备的成员' : '等待在线成员准备后接任'}}</view>
+      <view wx:if="{{!isHost && hostWait >= 0}}" class="block__note">房主暂离，{{hostWait > 0 ? '约 ' + hostWait + ' 秒后由在线且已准备的成员接任' : '等待在线成员准备后接任'}}</view>
       <view wx:elif="{{isHost}}" class="block__note">离开 60 秒后，已准备的好友可接任房主</view>
       <view class="crew-grid">
         <view wx:for="{{slots}}" wx:key="number" class="crew-slot {{item.isMe ? 'mine' : ''}} {{item.empty ? 'vacant' : ''}}">
@@ -151,9 +151,9 @@
     <view wx:elif="{{status !== 'waiting'}}">正在同步对局…</view>
     <block wx:else>
       <view wx:if="{{pendingCount}}" class="pending-list">未准备：{{pendingNames}}</view>
-      <view wx:elif="{{!isHost && myReady}}">已准备，等待房主开局</view>
-      <view wx:if="{{isHost && waitForHumans && botsToFill}}">还差 {{botsToFill}} 位好友，关闭「等好友坐满」可用 AI 补位</view>
-      <button wx:if="{{isHost}}" class="btn-gold" disabled="{{busy || pendingCount > 0 || (waitForHumans && botsToFill > 0)}}" bindtap="onStart">{{busy ? '同步中…' : (botsToFill && !waitForHumans ? '开始对局 · AI 补 ' + botsToFill + ' 席' : '开始对局')}}</button>
+      <view wx:elif="{{!isHost && myReady}}">等待房主开局</view>
+      <view wx:if="{{isHost && waitForHumans && botsToFill}}">还差 {{botsToFill}} 人，关闭「等好友坐满」可用 AI 补位</view>
+      <button wx:if="{{isHost}}" class="btn-gold" disabled="{{busy || pendingCount > 0 || (waitForHumans && botsToFill > 0)}}" bindtap="onStart">{{busy ? '同步中…' : (botsToFill && !waitForHumans ? '开局 · AI 补 ' + botsToFill + ' 人' : '开始对局')}}</button>
       <button wx:else class="btn-gold" disabled="{{busy}}" bindtap="onToggleReady">{{busy ? '同步中…' : (myReady ? '取消准备' : '准备')}}</button>
     </block>
   </view>

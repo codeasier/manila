@@ -1,16 +1,16 @@
 const R = require('../../engine/rules-data');
 
 // 只预览已通过 validate 的位置。按 payCost 顺序计算，不展示抵押股种。
-function feeText(player, cost, blind) {
+function payment(player, cost, blind) {
   const { cash } = player;
   if (blind) {
     const rule = cash ? `最低舱付清余款${cash}` : '任意船免费上船';
-    return `盲乘客 · ${rule} · 余额0`;
+    return { fee: `盲乘客 · ${rule} · 余额0` };
   }
   const count = Math.max(0, Math.ceil((cost - cash) / R.LOAN.borrow));
-  const available = cash + count * R.LOAN.borrow;
+  const balance = cash + count * R.LOAN.borrow - cost;
   const loan = count ? `自动抵押${count}张 · ` : '';
-  return `${loan}支付 ${cost} 比索 · 余额${available - cost}`;
+  return { loans: count, balance, fee: `${loan}支付 ${cost} ₱ · 余额${balance}` };
 }
 
 function signed(n) {
@@ -28,7 +28,7 @@ function insurancePreview(player, vs) {
     net.push(net[net.length - 1] - (mine ? 0 : R.BERTHS[key].reward));
   }
   return {
-    fee: `预收 ${income} 比索 · ${own ? `自占坞${own}抵赔 · ` : ''}余额${player.cash + income}`,
+    fee: `预收 ${income} ₱ · ${own ? `自占坞${own}抵赔 · ` : ''}余额${player.cash + income}`,
     hint: `进坞0/1/2/3艘·足赔净${net.map(signed).join('/')}`
   };
 }
@@ -58,5 +58,9 @@ module.exports = function placementPreview(player, vs, spot, cost) {
   if (spot.kind === 'insurance') return insurancePreview(player, vs);
   // 有余款时，全场最低舱限制由 validate 保证。
   const blind = spot.kind === 'cargo' && player.cash < cost && !player.shares.some(s => !s.mortgaged);
-  return { fee: feeText(player, cost, blind), hint: hintText(vs, spot, blind ? player.cash : cost) };
+  const paid = blind ? player.cash : cost;
+  const estimate = payment(player, cost, blind);
+  estimate.hint = hintText(vs, spot, paid);
+  if (spot.kind === 'cargo' && !blind) estimate.cost = cost;
+  return estimate;
 };

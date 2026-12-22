@@ -18,7 +18,7 @@
       <view class="opts">
         <view wx:for="{{presets}}" wx:key="name" class="opt preset {{activePreset === index ? 'is-on' : ''}}" data-i="{{index}}" bindtap="choosePreset">
           <text>{{item.name}}</text>
-          <text class="preset-detail">{{item.playerCount}}人 · {{item.guided ? '教学' : fields[0].labels[item.prefs[0]]}}</text>
+          <text class="preset-detail">{{item.playerCount}}人 · {{item.guided ? '含教学' : fields[0].labels[item.prefs[0]]}}</text>
         </view>
       </view>
     </view>
@@ -36,7 +36,10 @@
           <text class="opt__v">{{item.n}} 人</text>
         </view>
       </view>
-      <block wx:for="{{counts}}" wx:key="n"><text wx:if="{{playerCount === item.n}}" class="selection">{{item.desc}}</text></block>
+      <block wx:for="{{counts}}" wx:key="n">
+        <view wx:if="{{playerCount === 3 && item.n === 3}}" class="selection three-help" bindtap="explainThreePlayers" aria-role="button">{{item.desc}} · 三人局说明 ›</view>
+        <text wx:elif="{{playerCount === item.n && item.desc}}" class="selection">{{item.desc}}</text>
+      </block>
     </view>
 
     <!-- 难度 -->
@@ -62,11 +65,11 @@
         <view class="opt {{!variantState.pirateBoardingVariant ? 'is-on' : ''}}" data-mode="classic" bindtap="onPickPirates">经典海盗</view>
         <view class="opt {{variantState.pirateBoardingVariant ? 'is-on' : ''}}" data-mode="enhanced" bindtap="onPickPirates">强化海盗</view>
       </view>
-      <text class="selection">{{variantState.pirateBoardingVariant ? '满船也能登船，替换一名帮众' : '只可登上有空位的船'}}</text>
+      <text class="selection">{{variantState.pirateBoardingVariant ? '满舱可替换普通帮众' : '仅可登空位'}}</text>
     </view>
     <view class="block wood-card">
-      <view class="block__head" bindtap="toggleAdvanced"><text class="block__title">更多设置</text><text class="block__more">{{expanded ? '收起' : '展开'}}</text></view>
-      <text wx:if="{{!expanded}}" class="block__note">{{guided ? '教学 · 你先出价' : '随机起拍'}} · {{fields[0].labels[prefs[0]]}}</text>
+      <view class="block__head" bindtap="toggleAdvanced"><text class="block__title">高级设置</text><text class="block__more">{{expanded ? '收起' : '展开'}}</text></view>
+      <text wx:if="{{!expanded}}" class="block__note">{{guided ? '教学 · 你先出价' : '随机起拍'}} · {{fields[0].labels[prefs[0]]}}{{prefs[0] && !guided ? ' · ' + fields[1].labels[prefs[1]] : ''}}</text>
       <block wx:if="{{expanded}}">
         <label class="block__head guide"><text class="block__title">新手教学</text><switch checked="{{guided}}" color="#d4af37" bindchange="onGuideChange" /></label>
         <view wx:for="{{fields}}" wx:key="name" wx:for-item="field" wx:for-index="row" class="pref-row">
@@ -110,7 +113,7 @@
     <view class="footer__bg"></view>
     <view class="footer__inner">
       <view class="btn-gold" bindtap="onStart">
-        <text class="btn-gold__text">开始对局 · {{playerCount}}人 · {{variantState.pirateBoardingVariant ? '强化海盗' : '经典海盗'}}</text>
+        <text class="btn-gold__text">开始对局</text>
       </view>
     </view>
   </view>

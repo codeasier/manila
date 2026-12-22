@@ -25,7 +25,7 @@ Page({
     // 模式卡（快速匹配已按素材说明移除）
     cards: [
       { key: 'room', title: '好友对战', icon: '/assets/lobby/icon_room.png' },
-      { key: 'ai', title: '人机新局', icon: '/assets/lobby/icon_ai.png' },
+      { key: 'ai', title: '人机对战', icon: '/assets/lobby/icon_ai.png' },
       { key: 'rules', title: '规则速查', icon: '/assets/nav/icon_2.png' },
       { key: 'ranked', title: '排行榜', icon: '/assets/lobby/icon_ranked.png' }
     ]

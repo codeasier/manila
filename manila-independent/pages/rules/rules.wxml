@@ -118,7 +118,10 @@
             <text class="td td--num">{{item.cost}}</text>
           </view>
         </view>
-        <text class="note">先放船长，再放副手。船长先行动，登船后副手升任船长。经典海盗只能占空位；强化海盗满舱时可挤走普通帮众。</text>
+        <text class="note">放置：船长 → 副手
+行动：船长优先，登船后副手继任
+经典：仅占空位
+强化：满舱可替换普通帮众</text>
       </view>
 
       <view class="section">

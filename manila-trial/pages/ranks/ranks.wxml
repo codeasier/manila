@@ -1,5 +1,5 @@
 <view class="page">
-  <nav-bar title="排行榜" subtitle="按单局最高财富排名" />
+  <nav-bar title="本机单局财富榜" />
 
   <scroll-view class="body" scroll-y enable-flex>
 
@@ -10,7 +10,7 @@
         <text class="me__name">{{me.name}}</text>
         <view class="me__lv">
           <view class="lv-chip"><text class="lv-chip__text">Lv.{{me.level}}</text></view>
-          <text class="me__rank">累计最佳财富</text>
+          <text class="me__rank">最高财富</text>
         </view>
       </view>
       <view class="me__wealth">
@@ -51,13 +51,9 @@
       wx:else
       icon="/assets/nav/icon_5.png"
       text="榜单还没有成绩"
-      hint="完成一局对战后，你的最高财富会登上排行榜"
+      hint="完成对局即可上榜"
       buttonText="去开一局"
       bind:action="onGoPlay"
     />
-
-    <view class="notice">
-      <text class="notice__text">仅统计此设备上的对局</text>
-    </view>
   </scroll-view>
 </view>

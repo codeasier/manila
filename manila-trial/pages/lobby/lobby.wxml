@@ -90,13 +90,13 @@
 
   <view class="deck {{recentRoom || practiceSave ? 'has-save' : ''}}" aria-hidden="{{!!editing}}">
     <view wx:if="{{recentRoom}}" class="resume resume--gold" bindtap="resumeRoom" hover-class="card--hover"
-      aria-role="button" aria-label="返回好友房间，房号{{recentRoom}}">
-      <text>返回好友房间</text><text class="resume__info">房号 {{recentRoom}} ›</text>
+      aria-role="button" aria-label="返回房间，房号{{recentRoom}}">
+      <text>返回房间</text><text class="resume__info">房号 {{recentRoom}} ›</text>
     </view>
     <view wx:if="{{practiceSave}}" class="practice-row">
       <view class="resume {{recentRoom ? '' : 'resume--gold'}}" bindtap="resumePractice" hover-class="card--hover"
-        aria-role="button" aria-label="继续人机局，{{practiceSave.summary}}">
-        <text>继续人机局</text><text class="resume__info">{{practiceSave.summary}}</text>
+        aria-role="button" aria-label="继续人机对战，{{practiceSave.summary}}">
+        <text>继续人机对战</text><text class="resume__info">{{practiceSave.summary}}</text>
       </view>
       <view class="save-menu" bindtap="managePractice" aria-role="button" aria-label="人机存档详情与管理">详情</view>
     </view>
@@ -119,7 +119,7 @@
         <image class="card__art" aria-hidden="true" src="{{item.icon}}" mode="aspectFit" />
         <view class="card__body">
           <text class="card__title">{{item.title}}</text>
-          <text wx:if="{{item.key === 'ai'}}" class="guide-entry">教学 · 选新手练习</text>
+
         </view>
       </view>
     </view>

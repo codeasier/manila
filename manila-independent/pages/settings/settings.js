@@ -98,7 +98,7 @@ Page({
     const p = store.getProfile();
     P.pushProfile(p).then((res) => {
       if (res.ok) this.setData({ syncHint: '已同步到云端' });
-      else this.setData({ syncHint: '仅保存在本机，登录后可同步' });
+      else this.setData({ syncHint: '仅本机 · 登录后可同步' });
     });
   },
 

@@ -26,7 +26,8 @@ function check(game, spot, feePattern, hintPattern) {
   const cash = player.cash;
   const before = JSON.stringify(game);
   const meta = V.spotMeta({ game, me, placing: true, hideEV: true }, spot);
-  const { fee, hint } = preview(player, game.vs, spot, meta.cost);
+  const estimate = preview(player, game.vs, spot, meta.cost);
+  const { fee, hint } = estimate;
   assert.strictEqual(JSON.stringify(game), before);
   assert.ok(feePattern.test(fee), fee);
   assert.ok(hintPattern.test(hint), hint);
@@ -36,6 +37,11 @@ function check(game, spot, feePattern, hintPattern) {
   const loans = events.filter(e => e.type === 'MORTGAGE').length;
   assert.strictEqual(Number((fee.match(/抵押(\d+)张/) || [0, 0])[1]), loans);
   const blind = events.find(e => e.type === 'BLIND_PASSENGER');
+  if (spot.kind === 'cargo' && !blind) {
+    assert.strictEqual(estimate.balance, player.cash);
+    assert.strictEqual(estimate.loans, loans);
+    assert.strictEqual(estimate.cost, meta.cost);
+  }
   assert.strictEqual(fee.includes('盲乘客'), !!blind);
   if (blind) assert.strictEqual(blind.paid, cash);
   const delta = events.reduce((sum, e) =>
@@ -44,9 +50,9 @@ function check(game, spot, feePattern, hintPattern) {
   assert.strictEqual(paid, cash + delta - player.cash, fee);
 }
 
-check(setup(), { kind: 'harbor', key: 'A' }, /支付 4 比索/, /到港≥1艘净\+2，否则-4/);
-check(setup(), { kind: 'dock', key: 'C' }, /支付 2 比索/, /进坞≥3艘净\+13，否则-2/);
-check(setup(), { kind: 'insurance' }, /预收 10 比索/, /0\/1\/2\/3艘.*净\+10\/\+4\/-4\/-19/);
+check(setup(), { kind: 'harbor', key: 'A' }, /支付 4 ₱/, /到港≥1艘净\+2，否则-4/);
+check(setup(), { kind: 'dock', key: 'C' }, /支付 2 ₱/, /进坞≥3艘净\+13，否则-2/);
+check(setup(), { kind: 'insurance' }, /预收 10 ₱/, /0\/1\/2\/3艘.*净\+10\/\+4\/-4\/-19/);
 const insured = setup();
 insured.vs.dockSlots = { A: 1, B: 0, C: 0 };
 check(insured, { kind: 'insurance' }, /自占坞BC抵赔/, /净\+10\/\+4\/\+4\/\+4/);

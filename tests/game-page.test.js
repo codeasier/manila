@@ -154,7 +154,7 @@ test('首帧就能看到拍卖面板（0 号起拍）', () => {
   const bid = p.data.choiceGroups.find((g) => g.key === 'bid');
   assert.ok(bid, '应有出价选项组');
   assert.strictEqual(bid.items.length, 3);
-  assert.strictEqual(p.data.phaseHint, `最低 ${p.game.vs.auction.currentBid + 1}₱ · 可付上限 ${E.payable(p.game, 0)}₱`);
+  assert.strictEqual(p.data.phaseHint, `最低 ${p.game.vs.auction.currentBid + 1}₱ · 上限 ${E.payable(p.game, 0)}₱`);
 });
 
 test('玩家 pass 后 AI 接手并推进到港务长履职', () => {
@@ -338,7 +338,7 @@ test('点击已占用的点位会被拒绝并给出提示', () => {
   const cash = p.game.players[0].cash;
   const tapA = { currentTarget: { dataset: { kind: 'harbor', key: 'A' } } };
   p.onSpotTap(tapA);
-  assert.strictEqual(p.data.placement.fee, `支付 4 比索 · 余额${cash - 4}`);
+  assert.strictEqual(p.data.placement.fee, `支付 4 ₱ · 余额${cash - 4}`);
   assert.strictEqual(p.game.players[0].cash, cash);
   assert.strictEqual(p.game.vs.harborSlots.A, null);
   p.cancelPlacement();

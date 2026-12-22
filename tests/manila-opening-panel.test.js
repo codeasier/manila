@@ -21,7 +21,10 @@ game.players[1].shares = [{ goods: 'silk' }, { goods: 'silk', mortgaged: true }]
 game.prices.silk = 10;
 const stock = panel();
 const option = (p, key) => p.choiceGroups[0].items.find(o => o.v === key);
-assert.ok(/30₱.*结束/.test(stock.phaseHint));
+assert.ok(!stock.phaseHint.includes('结束'));
+game.prices.jade = 20;
+assert.match(panel().phaseHint, /30₱.*结束/);
+game.prices.jade = 0;
 assert.ok(/下一档 20₱/.test(option(stock, 'silk').detail));
 assert.ok(/股价 0₱.*下一档 5₱/.test(option(stock, 'jade').detail));
 

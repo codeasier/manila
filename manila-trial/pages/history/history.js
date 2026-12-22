@@ -146,9 +146,11 @@ Page({
       this.frames=result.frames;this.starts=result.starts;
       this.setData({cursor:0,last:this.frames.length-1,frame:this.frames[0],rate:1,parts:this.starts.map((_,i)=>`第 ${i+1} 航程`)});
       this.setData({whole:true,bill:result.bill,analysis:this.reports[0],trend:require('../../utils/trend')(this.reports)});
-      this.setData({reviewId:id,part:1,total:this.voyages.length,lines:this.voyages[0]});
+      this.setData({reviewId:id,part:1,total:this.voyages.length,lines:this.voyages[0],showBill:false,showLines:false});
     } catch(err){wx.showToast({title:'复盘缺失或不兼容',icon:'none'});}
   },
+  toggleBill(){this.setData({showBill:!this.data.showBill});},
+  toggleLines(){this.setData({showLines:!this.data.showLines});},
   switchBill(){this.setData({whole:!this.data.whole});},
   moveReview(e){
     const part=Number(e.currentTarget.dataset.part) || this.data.part+Number(e.currentTarget.dataset.step);

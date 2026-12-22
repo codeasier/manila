@@ -1,5 +1,5 @@
 <view class="page">
-  <nav-bar title="收藏" subtitle="规则要点与货物速查" />
+  <nav-bar title="收藏" />
 
   <scroll-view class="body" scroll-y enable-flex>
 
@@ -14,12 +14,12 @@
           <text class="goods-card__meta">{{item.slotCount}} 位 · {{item.slotsText}}</text>
         </view>
       </view>
-      <text class="note">数字为到港时整船可分利润；帮众均分。</text>
+      <text class="note">到港利润由同船帮众均分。</text>
     </view>
 
     <!-- 收藏的规则章节 -->
     <view class="section">
-      <text class="section__title">已收藏的规则</text>
+      <text class="section__title">我的收藏</text>
 
       <view wx:if="{{hasItems}}" class="fav-list">
         <view wx:for="{{items}}" wx:key="key" class="fav-item">

@@ -253,18 +253,3 @@
   color: #f7b334;
   font-variant-numeric: tabular-nums;
 }
-
-/* ============ 说明 ============ */
-.notice {
-  margin-top: 24rpx;
-  padding: 16rpx 20rpx;
-  border-radius: 14rpx;
-  background: rgba(0, 0, 0, 0.2);
-  border: 2rpx solid rgba(232, 200, 138, 0.18);
-}
-
-.notice__text {
-  font-size: 22rpx;
-  line-height: 1.6;
-  color: #b8925a;
-}

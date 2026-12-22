@@ -52,7 +52,6 @@ Page({
     phaseHint: '',
     stageTitle: '',
     stageSub: '',
-    stageLive: false,
     turnSeat: -1,
     turnName: '',
     isMyTurn: false,
@@ -60,6 +59,7 @@ Page({
     rewardVoyage: null,
     rewardTarget: '',
     finalVoyage: null,
+    detailVoyage: null,
     otherVoyage: null,
     trackVoyage: null,
     clockLimit: 0, clockLeft: 0, clockMode: 0, autoPlaying: false,
@@ -437,7 +437,7 @@ Page({
           return;
         }
         this.setData({ meAuto: next, autoPending: false });
-        wx.showToast({ title: next ? '已托管，AI 代你操作' : '已收回操作权', icon: 'none' });
+        wx.showToast({ title: next ? '已开启 AI 托管' : '已收回操作权', icon: 'none' });
         // 收回后如果正轮到自己，立刻开始计时；托管后让其他端接手
         if (next) this.stopClock();
         else this.syncClock();
@@ -477,7 +477,7 @@ Page({
     if (typeof info.remaining === 'number') patch.clockLeft = info.remaining;
     patch.awayHint = away[seat]
       ? `${seat + 1}号离线 · ${info.remaining != null ? info.remaining + '秒后' : ''}代走`
-      : (auto[seat] && seat >= 0 ? `${seat + 1}号已托管 · AI 代操作中` : '');
+      : (auto[seat] && seat >= 0 ? `${seat + 1}号已托管` : '');
     // 心跳改了 clockLeft / meAuto，左上角徽标要跟着重算（它读的是 turnClock）。
     // ⚠️ this.game 可能还没建好（联机刚拿到 room_state 之前），此时跳过。
     if (this.game && typeof this.buildTurnClock === 'function') {
@@ -612,7 +612,7 @@ Page({
     wx.showActionSheet({itemList:limits.map(n=>n ? n+' 秒/步':'不限时'),fail:()=>finish(),success:({tapIndex})=>{
       const seconds=limits[tapIndex];
       if (!seconds || this.guided || this.dead) return finish(seconds,0);
-      wx.showActionSheet({itemList:['仅提醒','超时由 AI 代一步','先代一步，连续两次超时后持续托管'],fail:()=>finish(),success:r=>finish(seconds,r.tapIndex)});
+      wx.showActionSheet({itemList:['仅提醒','超时 AI 代走一步','先代一步，连续两次超时后持续托管'],fail:()=>finish(),success:r=>finish(seconds,r.tapIndex)});
     }});
   },
   takeBack() {
@@ -640,7 +640,7 @@ Page({
     if (!act || !this.commit(act,true)) {
       this.takeBack();
       wx.showToast({title:'请手动完成这一步',icon:'none'});
-    } else if (!d.autoPlaying) wx.showToast({title:'AI 已代操作一步',icon:'none'});
+    } else if (!d.autoPlaying) wx.showToast({title:'AI 已代走一步',icon:'none'});
   },
   stopClock() {
     clearTimeout(this.clockTimer);
@@ -1719,9 +1719,9 @@ Page({
       default: name = (spot.kind === 'harbor' ? '港口 ' : '船坞 ') + spot.key;
     }
     const preview = require('./placement-preview');
-    const { fee, hint } = preview(this.game.players[this.me], this.game.vs, spot, cost);
+    const estimate = preview(this.game.players[this.me], this.game.vs, spot, cost);
     this.buzz('light');
-    this.setData({ ruleHint: '', placement: { id, spot, name, fee, hint, step: this.placementStep() } });
+    this.setData({ ruleHint: '', placement: { id, spot, name, ...estimate, step: this.placementStep() } });
     if (this.guided) {
       this.guideLoan = cost > this.game.players[this.me].cash && this.game.players[this.me].shares.some(s => !s.mortgaged);
       require('./guide').teach(this,false);
@@ -1855,7 +1855,7 @@ Page({
 
   toggleLedger(e) {
     const key = e.currentTarget.dataset.section;
-    if (['otherVoyage', 'trackVoyage', 'finalVoyage'].includes(key)) {
+    if (['detailVoyage', 'otherVoyage', 'trackVoyage', 'finalVoyage'].includes(key)) {
       this.setData({ [key]: this.data[key] === this.game.voyage ? 0 : this.game.voyage });
     }
   },
