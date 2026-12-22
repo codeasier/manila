@@ -180,6 +180,11 @@ test('玩家 pass 后 AI 接手并推进到港务长履职', () => {
 
 test('全流程：玩家用合法动作推进到终局，render 不抛错', () => {
   const p = bootGame({ n: '4', level: 'hard', seed: '11' });
+  const prices = JSON.stringify(p.data.prices);
+  p.game.market.silk--;
+  p.render();
+  assert.strictEqual(JSON.stringify(p.data.prices), prices, '库存改变不应影响公共行情');
+  p.game.market.silk++;
   const AI = require('../manila-independent/engine/ai');
 
   let guard = 0;
@@ -197,6 +202,7 @@ test('全流程：玩家用合法动作推进到终局，render 不抛错', () =
     assert.ok(res.ok, `非法动作 ${JSON.stringify(act)}：${res.reason}`);
     // 每个阶段都渲染一次，验证不抛错
     p.render();
+    if (p.game.phase !== E.PHASE.GAME_OVER) assert.strictEqual(p.data.ranking, null);
     seenPanels.add(p.data.panelType);
     lastPhase = p.game.phase;
   }
@@ -204,6 +210,11 @@ test('全流程：玩家用合法动作推进到终局，render 不抛错', () =
   assert.ok(seenPanels.size >= 5, `面板类型太少：${[...seenPanels].join(',')}`);
   assert.ok(p.data.ranking, '终局应给出排名');
   assert.strictEqual(p.data.ranking.length, 4);
+  for (const row of p.data.ranking) {
+    const held = p.game.players[row.seat].shares;
+    assert.deepStrictEqual(row.shares.map(s => [s.name, s.mortgaged]),
+      held.map(s => [R.GOODS[s.goods].name, s.mortgaged]), '终局应逐张展示所有玩家的持股');
+  }
 });
 
 test('终局后战绩写入 store（经 pump 触发 onGameOver）', () => {

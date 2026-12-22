@@ -5,7 +5,7 @@ const { execFileSync } = require('child_process');
 const { pathToFileURL } = require('url');
 const versions = process.env.VERSION ? [process.env.VERSION] : ['independent', 'trial'];
 const scenes = process.env.SCENARIO ? [process.env.SCENARIO] :
-  ['place', 'picked', 'ops', 'dismissed', 'announce', 'assets', 'log', 'more'];
+  ['place', 'picked', 'ops', 'dismissed', 'announce', 'assets', 'log', 'more', 'rank'];
 const sizes = [[320,568], [375,812], [414,896], [768,1024]];
 if (process.argv[2]) throw Error('单个 HTML 无法复用到不同视口，请指定 VERSION 和 SCENARIO');
 
@@ -86,6 +86,17 @@ function measure(d, W, H, scene) {
     scroll.scrollTop = scroll.scrollHeight;
     if (rect(scroll.lastElementChild).bottom > rect(scroll).bottom + 1) errors.push('抽屉末项不可达');
     visible(need('.info-close'));
+  } else if (scene === 'rank') {
+    const list = need('.ranks');
+    const size = rect(need('.chipshare'));
+    if (all('.rankrow').some(row => !row.querySelector('.chipshare'))) errors.push('玩家持股缺失');
+    for (const chip of all('.chipshare')) {
+      const box = rect(chip);
+      if (box.width !== size.width || box.height !== size.height || chip.scrollWidth > chip.clientWidth) errors.push('股票尺寸或文字溢出');
+    }
+    list.scrollTop = list.scrollHeight;
+    if (rect(list.lastElementChild).bottom > rect(list).bottom + 1) errors.push('末位玩家不可达');
+    for (const el of all('.sheet--rank .btn')) visible(el);
   } else if (scene === 'more') {
     need('.moremenu__item');
     for (const el of all('.moremenu__item')) visible(el);

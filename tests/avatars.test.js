@@ -93,7 +93,7 @@ ok('买股票阶段：选项显示「持N张」（含抵押），页头有持股
   const silk = items.find((i) => i.v === 'silk');
   const jade = items.find((i) => i.v === 'jade');
   const gin = items.find((i) => i.v === 'ginseng');
-  assert.equal(silk.sub, `5₱ · 剩${g.market.silk} · 持2张`, '丝绸应显示市场余量，持股含已抵押的 1 张');
+  assert.equal(silk.sub, '5₱ · 持2张', '隐藏市场余量，持股含已抵押的 1 张');
   assert.ok(/ · 持1张$/.test(jade.sub), '已持玉 1 张，实际：' + jade.sub);
   assert.ok(/ · 持0张$/.test(gin.sub), '未持人参应显示 0，实际：' + gin.sub);
 });

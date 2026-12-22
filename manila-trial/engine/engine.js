@@ -290,6 +290,8 @@ function pname(state, seat) {
 /** 只暴露 seat 可见的信息：他人股票只给张数与抵押数 */
 function viewOf(state, seat) {
   const v = clone(state);
+  // 对比购股前后的库存可推断暗牌；购买校验只用原始状态。
+  delete v.market;
   v.log = logFor(state, seat);
   v.players = state.players.map((p) => {
     const mine = p.seat === seat;

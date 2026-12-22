@@ -279,17 +279,6 @@
 }
 
 /* 底部黑色半透明倍率角标 */
-.mk__left {
-  margin-top: 1rpx;
-  padding: 0 7rpx;
-  border-radius: 999rpx;
-  font-size: 14rpx;
-  font-weight: 700;
-  line-height: 1.35;
-  color: #eafff8;
-  background: rgba(0, 0, 0, 0.55);
-}
-
 /* ---- 玩家状态条 ---- */
 .seats {
   position: relative;
@@ -2639,15 +2628,14 @@
 
 /* 排名 */
 .ranks {
-  display: flex;
-  flex-direction: column;
-  gap: 10rpx;
   width: 100%;
-  min-width: 0;
+  min-height: 0;
+  flex-shrink: 1;
   max-height: 56vh;
   overflow-y: auto;
-  overflow-x: hidden;
 }
+
+.rankrow + .rankrow { margin-top: 10rpx; }
 
 .rankrow {
   display: flex;
@@ -2741,7 +2729,12 @@
 }
 
 .chipshare {
-  padding: 2rpx 8rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: 0 0 112rpx;
+  height: 44rpx;
+  white-space: nowrap;
   border-radius: 6rpx;
   /* 同理：肉豆蔻的黑色标签需要亮边才能在深色行里分出边界 */
   border: 1rpx solid rgba(254, 225, 129, 0.4);
@@ -2749,11 +2742,12 @@
 }
 
 .chipshare.is-mortgaged {
-  opacity: 0.45;
+  border: 2rpx dashed #ffe3a3;
 }
 
 .chipshare__text {
-  font-size: 18rpx;
+  font-size: 20rpx;
+  font-weight: 600;
   color: rgba(40, 18, 3, 0.85);
 }
 
@@ -2970,8 +2964,8 @@
   .stagecard .stagecard__s { font-size: 11px; }
   .market { flex: 0 0 17px; }
   .mk { flex-direction: row; justify-content: space-evenly; padding: 0; gap: 0; }
-  .mk__bar, .mk__left { margin: 0; padding: 0 1px; height: 14px; }
-  .mk__bar-t, .mk__price, .mk__left { font-size: 11px; line-height: 1.1; }
+  .mk__bar { margin: 0; padding: 0 1px; height: 14px; }
+  .mk__bar-t, .mk__price { font-size: 11px; line-height: 1.1; }
 }
 
 /* 极矮屏：进一步压缩，并隐藏次要信息（英文副标题、卡牌数量角标）

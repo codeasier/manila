@@ -998,11 +998,6 @@ Page({
     };
 
     Object.assign(patch, V.buildBoard(ctx));
-    if (patch.ranking) {
-      patch.ranking = patch.ranking.map(r => r.isMe ? r : {
-        seat: r.seat, rank: r.rank, name: r.name, color: r.color, wealth: r.wealth, isMe: false
-      });
-    }
     const result = patch.ranking && patch.ranking.find(r => r.isMe);
     patch.myResult = result ? {
       rank: result.rank, wealth: result.wealth,

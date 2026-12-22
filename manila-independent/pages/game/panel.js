@@ -238,10 +238,9 @@ function buildPanelRaw(state, ctx) {
           k: 'share',
           v: k,
           label: R.GOODS[k].name,
-          // 价格 · 市场剩余 · 我已持有（后者让玩家选股时不用关弹窗查资产）
           price,
           detail: next === undefined ? '已封顶' : `股价 ${g.prices[k]}₱ · 下一档 ${next}₱`,
-          sub: `${price}₱ · ${g.market[k] <= 0 ? '售罄' : disabled ? '额度不足' : `剩${g.market[k]}`} · 持${held}张`,
+          sub: `${price}₱ · 持${held}张` + (g.market[k] <= 0 ? ' · 售罄' : disabled ? ' · 额度不足' : ''),
           picked: !disabled && k === pick,
           disabled,
           // chip 的强调线画在深色底上，肉豆蔻的黑色会看不见，所以用 ink

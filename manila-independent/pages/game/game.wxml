@@ -27,7 +27,7 @@
         </view>
       </view>
 
-      <!-- 右：四色货物黑市价 + 持股倍数 -->
+      <!-- 右：四色货物黑市价与价格轨迹 -->
       <view class="market">
         <view wx:for="{{prices}}" wx:key="key" class="mk {{item.flash ? 'is-flash' : ''}}">
           <view class="mk__bar" style="background: {{item.bar}};">
@@ -42,7 +42,6 @@
               class="mk__dot {{st.reached ? 'is-on' : ''}}"
             ></view>
           </view>
-          <text class="mk__left">×{{item.left}}</text>
         </view>
       </view>
     </view>
@@ -711,7 +710,7 @@
         </view>
       </view>
       <view wx:if="{{settle}}" class="ledger-link" data-section="finalVoyage" bindtap="toggleLedger">查看结算详情 ›</view>
-      <view class="ranks">
+      <scroll-view class="ranks" scroll-y>
         <view
           wx:for="{{ranking}}"
           wx:key="seat"
@@ -721,21 +720,21 @@
           <view class="meeple meeple--seat" style="color: {{item.color}};"></view>
           <view class="rankrow__body">
             <text class="rankrow__name">{{item.name}}</text>
-            <view wx:if="{{item.isMe}}" class="rankrow__shares">
+            <view class="rankrow__shares">
               <view
                 wx:for="{{item.shares}}"
                 wx:for-item="sh"
-                wx:key="name"
+                wx:key="index"
                 class="chipshare {{sh.mortgaged ? 'is-mortgaged' : ''}}"
                 style="background: {{sh.color}};"
               >
-                <text class="chipshare__text" style="color: {{sh.ink}};">{{sh.name}}</text>
+                <text class="chipshare__text" style="color: {{sh.ink}};">{{sh.name}}{{sh.mortgaged ? '·押' : ''}}</text>
               </view>
             </view>
           </view>
           <text class="rankrow__wealth">{{item.wealth}}</text>
         </view>
-      </view>
+      </scroll-view>
       <view class="sheet__btns">
         <view class="btn btn--ghost" bindtap="onHideRanking">
           <text class="btn__text">查看牌桌</text>

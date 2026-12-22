@@ -173,6 +173,7 @@ section('三、隐藏信息');
 test('viewOf 只暴露本人股票，他人只见张数', () => {
   const g = E.createGame({ playerCount: 4, seed: 5 });
   const v = E.viewOf(g, 1);
+  assert.strictEqual(v.market, undefined, '不能从玩家视图对比购股前后的库存');
   assert.ok(Array.isArray(v.players[1].shares));
   assert.strictEqual(v.players[0].shares, undefined);
   assert.strictEqual(v.players[0].shareCount, 2);

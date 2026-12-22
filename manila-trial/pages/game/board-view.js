@@ -519,7 +519,6 @@ function buildPrices(ctx) {
       icon: GOODS_ICON[k],
       price: ctx.view.prices[k],
       step: idx,
-      left: ctx.view.market[k],
       steps: R.PRICE_TRACK.map((p, i) => ({ p, reached: i <= idx })),
       // 涨价动画期间该列闪一下
       flash: !!ctx.disp.priceFlash[k]
@@ -540,7 +539,8 @@ function buildRanking(ctx) {
     isMe: r.seat === me,
     wealth: r.wealth,
     cash: r.cash,
-    shares: r.shares.map((s) => ({
+    shares: r.shares.map((s, index) => ({
+      index,
       name: R.GOODS[s.goods].name,
       color: R.GOODS[s.goods].color,
       // 小标签是「色块 + 字」，字色要跟着底色反白

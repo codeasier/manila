@@ -129,6 +129,9 @@ if (scenario === 'place' || scenario === 'picked') {
   }
 } else if (scenario === 'move') {
   advanceTo((g) => g.phase === E.PHASE.MOVE && !!g.vs.dice);
+} else if (scenario === 'rank') {
+  advanceTo(g => g.phase === E.PHASE.GAME_OVER);
+  page.render();
 } else if (scenario === 'settle') {
   advanceTo((g) => g.phase === E.PHASE.PRICE_UP || g.phase === E.PHASE.GAME_OVER);
 } else if (scenario === 'roll') {
